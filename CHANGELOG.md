@@ -2,6 +2,13 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Standalone 2.32 to 2.35 startup layout
+
+- Recognize the standalone launcher's shared `lsDefaults.baseLsArgs` layout instead of rejecting its spread arguments with `UNSUPPORTED_RUNTIME`. Inspect the imported module without evaluating vendor code; retain rejection of unknown spreads, endpoint overrides and altered defaults.
+- Redirect only local startup arguments, leaving `lsDefaults.js` unchanged for WSL and other launchers. Preserve environment-based CSRF and stdin host-bridge authentication, with regression coverage for the new layout and existing inline-endpoint releases.
+- Verify read-only preflight against Windows 2.35.2 and deployment/reapplication/restoration on a separate copy of its real archive. After installation, the tester reported successful native UI use and tool execution without observed errors; the exact model and per-tool results were not recorded. See [compatibility and validation scope](docs/compatibility.md#standalone-2352-shared-language-server-defaults).
+- The same checks accept the first variant of this layout in 2.32 and 2.33, where `baseLsArgs` receives four options and lists `--csrf_token` as two plain entries. Fixtures cover both variants; the 2.32/2.33 variant was confirmed on real installations with an earlier adapter (#57). Fixes the `spread arguments are not a recognized startup layout` refusal reported for 2.32 to 2.35 (#56, #62, #63, #64, #65).
+
 ### Unreleased — Local hardening
 
 - Text attachments are resolved with the same local file URL check as the request translators. File URLs that name another host are rejected in both places.
