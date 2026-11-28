@@ -36,7 +36,25 @@ every future Antigravity release. CI uses controlled Electron mocks and syntheti
 ASAR packages; it does not log in to Google. CI includes macOS for filesystem
 behavior, not proof of macOS IDE model generation, signing, or UI support.
 
-## Standalone 2.35.2 shared language-server defaults
+## Standalone 2.32 to 2.35 shared language-server defaults
+
+Since 2.32 the standalone app no longer keeps the endpoint flags in
+`dist/languageServer.js`. Before this change the installer refused these
+versions with `UNSUPPORTED_RUNTIME: dist/languageServer.js: spread arguments
+are not a recognized startup layout`, and no files were changed.
+
+There are two variants of the layout:
+
+- 2.32 and 2.33 call `baseLsArgs` with four options and list `--csrf_token`
+  as two plain entries.
+- 2.34 and later call it with three options. The CSRF flag is a conditional
+  spread, the token travels in the environment, and the host-bridge token is
+  read from stdin.
+
+Both are recognized by the same checks, and automated fixtures cover both. The
+2.32/2.33 variant was confirmed on real installations of 2.32.1 and 2.33.0
+with an earlier adapter (pull request #57); the adapter in this release has
+been run against a real 2.35.2 archive only, as described below.
 
 The Windows standalone 2.35.2 launcher builds its arguments with
 `...(0, lsDefaults_1.baseLsArgs)(...)` from `dist/lsDefaults.js`, rather than

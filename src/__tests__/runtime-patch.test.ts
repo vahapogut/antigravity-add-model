@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runInNewContext } from 'node:vm';
 import { planRuntimePatch } from '../../scripts/runtime-patch.mjs';
-import { sharedLsDefaults, sharedLsServer } from './fixtures/shared-ls-runtime';
+import {
+  legacySharedLsDefaults,
+  legacySharedLsServer,
+  sharedLsDefaults,
+  sharedLsServer,
+} from './fixtures/shared-ls-runtime';
 
 const vendorMain = `
 const electron_1 = require('electron');
@@ -145,6 +150,45 @@ describe('vendor runtime adapter', () => {
     );
     expect(result.args).not.toContain('--inference_api_server_url');
     expect(result.args).toContain('--exit_on_stdin_close');
+  });
+
+  // 2.32 and 2.33 pass the CSRF token through baseLsArgs as two plain entries (#56, #57).
+  it('routes the 2.32/2.33 shared-defaults layout through the proxy once, keeping the vendor CSRF argument', async () => {
+    const f = serverFixture(legacySharedLsServer, legacySharedLsDefaults);
+    const result = await f.exports.startLanguageServer(60123, 'fixture-csrf', { headless: true });
+    expect(f.startProxy).toHaveBeenCalledTimes(1);
+    for (const flag of ['--api_server_url', '--cloud_code_endpoint', '--inference_api_server_url']) {
+      expect(result.args.filter((arg) => arg === flag)).toHaveLength(1);
+      expect(result.args[result.args.indexOf(flag) + 1]).toBe('http://localhost:61001');
+    }
+    expect(result.args[result.args.indexOf('--csrf_token') + 1]).toBe('fixture-csrf');
+    expect(result.args[result.args.indexOf('--https_server_port') + 1]).toBe('60123');
+    expect(result.args).toContain('--enable_sidecars');
+    expect(result.args).toContain('--headless');
+  });
+
+  it('leaves the 2.32/2.33 vendor endpoints intact for WSL', async () => {
+    const f = serverFixture(legacySharedLsServer, legacySharedLsDefaults);
+    const result = await f.exports.startLanguageServer(60123, 'csrf', { wsl: { distro: 'Ubuntu' } });
+    expect(f.startProxy).not.toHaveBeenCalled();
+    expect(result.args[result.args.indexOf('--api_server_url') + 1]).toBe('https://generativelanguage.googleapis.com');
+    expect(result.args[result.args.indexOf('--cloud_code_endpoint') + 1]).toBe(
+      'https://daily-cloudcode-pa.googleapis.com',
+    );
+    expect(result.args).not.toContain('--inference_api_server_url');
+  });
+
+  it.each([
+    ['an extra helper spread', legacySharedLsDefaults.replace("'--standalone'", '...otherArgs')],
+    ['a CSRF flag that is really an endpoint', legacySharedLsDefaults.replace("'--csrf_token'", "'--api_server_url'")],
+    [
+      'an inference endpoint in the helper',
+      legacySharedLsDefaults.replace("'--standalone'", "'--inference_api_server_url', 'https://other.example'"),
+    ],
+  ])('rejects the 2.32/2.33 layout with %s', (_name, defaults) => {
+    expect(() =>
+      fixture({ 'dist/languageServer.js': legacySharedLsServer, 'dist/lsDefaults.js': defaults }).plan(),
+    ).toThrow(/UNSUPPORTED_RUNTIME/);
   });
 
   it('awaits the proxy and stops shared-defaults startup when the proxy fails', async () => {

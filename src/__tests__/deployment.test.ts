@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import * as asar from '@electron/asar';
 import { deploy, fingerprint, parseArgs, preflight, REQUIRED_BUILD_FILES } from '../../scripts/deploy.mjs';
-import { sharedLsDefaults, sharedLsServer } from './fixtures/shared-ls-runtime';
+import {
+  legacySharedLsDefaults,
+  legacySharedLsServer,
+  sharedLsDefaults,
+  sharedLsServer,
+} from './fixtures/shared-ls-runtime';
 
 // Real ASAR packing can exceed the default 5 seconds on a busy Windows disk.
 // Allow it to finish before cleanup removes files still being packed.
@@ -39,7 +44,7 @@ async function installVendor(
   version = '2.0.1',
   main = 'dist/main.js',
   unpackDir = 'native',
-  sharedDefaults = false,
+  sharedDefaults: boolean | 'legacy' = false,
 ) {
   const source = fs.mkdtempSync(path.join(root, 'vendor-'));
   put(path.join(source, 'package.json'), JSON.stringify({ version, main, vendorField: 'retain me' }));
@@ -57,8 +62,9 @@ async function installVendor(
   );
   put(path.join(source, 'dist/ipcHandlers.js'), '// vendor WSL and IPC handlers\n');
   if (sharedDefaults) {
-    put(path.join(source, 'dist/languageServer.js'), sharedLsServer);
-    put(path.join(source, 'dist/lsDefaults.js'), sharedLsDefaults);
+    const legacy = sharedDefaults === 'legacy';
+    put(path.join(source, 'dist/languageServer.js'), legacy ? legacySharedLsServer : sharedLsServer);
+    put(path.join(source, 'dist/lsDefaults.js'), legacy ? legacySharedLsDefaults : sharedLsDefaults);
   }
   put(path.join(source, 'dist/utils.js'), '// vendor window and certificate settings\n');
   put(path.join(source, 'dist/vendor-only.js'), `// vendor ${version}\n`);
@@ -109,6 +115,19 @@ describe('standalone deployment with real ASAR fixtures', () => {
     expect(readArchive(f.resources, 'dist/languageServer.js').match(/const __antigravityModelPatchUrl/g)).toHaveLength(
       1,
     );
+    await deploy({ resources: f.resources, restore: true });
+    expect(fingerprint(f.resources)).toEqual(original);
+  });
+
+  it('checks, deploys and restores the 2.32/2.33 shared-defaults layout', async () => {
+    const f = await fixture();
+    await installVendor(f.root, f.resources, '2.33.0', 'dist/main.js', 'native', 'legacy');
+    const original = fingerprint(f.resources);
+    expect((await deploy({ ...f, check: true })).action).toBe('check');
+    expect(fingerprint(f.resources)).toEqual(original);
+    await deploy(f);
+    expect(readArchive(f.resources, 'dist/lsDefaults.js')).toBe(legacySharedLsDefaults);
+    expect(readArchive(f.resources, 'dist/languageServer.js')).toContain('args[args.indexOf(flag) + 1]');
     await deploy({ resources: f.resources, restore: true });
     expect(fingerprint(f.resources)).toEqual(original);
   });
