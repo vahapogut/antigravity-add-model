@@ -12,7 +12,9 @@ import { planRuntimePatch } from './runtime-patch.mjs';
 import { planLanguageServerBinary } from './language-server-binary-patch.mjs';
 
 const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const STATE_DIR = '.antigravity-model-patch';
+// Where 2.0.x and earlier kept restore data: inside the installation. Still read, and moved out.
+const LEGACY_STATE_DIR = '.antigravity-model-patch';
+const STATE_HOME_ENV = 'ANTIGRAVITY_ADDON_STATE_DIR';
 const ISSUE = 'https://github.com/vahapogut/antigravity-add-model/issues/2';
 const HASH = /^[a-f0-9]{64}$/;
 export const REQUIRED_BUILD_FILES = [
@@ -166,12 +168,40 @@ export function fingerprint(resources) {
 function equal(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
-function backupId(version, original) {
+// Schema 1 (inside the installation) used the full hash; schema 2 keeps the backup path short.
+function backupId(version, original, schema = 2) {
   const slug =
     String(version)
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(0, 50) || 'unknown';
-  return `v-${slug}-${createHash('sha256').update(JSON.stringify(original)).digest('hex')}`;
+  const hash = createHash('sha256').update(JSON.stringify(original)).digest('hex');
+  return `v-${slug}-${schema === 1 ? hash : hash.slice(0, 16)}`;
+}
+function stateHome(options = {}) {
+  if (options.stateHome) return path.resolve(options.stateHome);
+  if (process.env[STATE_HOME_ENV]) return path.resolve(process.env[STATE_HOME_ENV]);
+  const home = os.homedir();
+  if (process.platform === 'win32')
+    return path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'antigravity-add-model');
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'antigravity-add-model');
+  return path.join(process.env.XDG_STATE_HOME || path.join(home, '.local', 'state'), 'antigravity-add-model');
+}
+/**
+ * Restore data (state and the original backup) of one installation. It lives outside the
+ * installation: a full copy inside it made the vendor updater fail on paths longer than the
+ * Windows limit, and the updater replaces that directory anyway (#66).
+ */
+export function stateDirectory(resources, options = {}) {
+  // One directory per installation, however it is reached: macOS exposes /private/var as /var,
+  // and an app path may lead through a link. The installer itself works on the resolved path.
+  const canonical = exists(resources) ? fs.realpathSync(resources) : path.resolve(resources);
+  const key = createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+  return path.join(stateHome(options), 'deployments', key);
+}
+/** Removes the restore data of an installation, wherever this or an earlier version kept it. */
+export function removeRestoreData(resources, options = {}) {
+  removeOwned(stateHome(options), stateDirectory(resources, options));
+  removeOwned(resources, path.join(resources, LEGACY_STATE_DIR));
 }
 export function resolveResources(input, platform = process.platform, env = process.env) {
   const candidates = input
@@ -244,9 +274,9 @@ function inspectArchive(archive) {
   extractFile(archive, 'dist/main.js');
   return { version: String(pkg.version || 'unknown'), entries };
 }
-function readState(resources) {
-  const filename = path.join(resources, STATE_DIR, 'state.json');
-  assertNoLinks(resources, filename);
+function readStateFile(root, directory, schema) {
+  const filename = path.join(directory, 'state.json');
+  assertNoLinks(root, filename);
   if (!exists(filename)) return null;
   let state;
   try {
@@ -260,15 +290,27 @@ function readState(resources) {
     (value.unpacked === null || HASH.test(value.unpacked)) &&
     (value.binary === null || HASH.test(value.binary));
   if (
-    state.schema !== 1 ||
+    state.schema !== schema ||
     typeof state.version !== 'string' ||
     !validSnapshot(state.original) ||
     !validSnapshot(state.patched) ||
-    state.backupId !== backupId(state.version, state.original)
+    state.backupId !== backupId(state.version, state.original, schema)
   ) {
     fail('INVALID_STATE', 'Patch state failed validation. Refusing to use a backup path from invalid state.');
   }
-  return state;
+  return { ...state, location: { root, directory } };
+}
+/** The last deployment's state, from the per-user directory or, as written by 2.0.x, inside the installation. */
+function readState(resources, options = {}) {
+  const current = readStateFile(stateHome(options), stateDirectory(resources, options), 2);
+  return current || readStateFile(resources, path.join(resources, LEGACY_STATE_DIR), 1);
+}
+/**
+ * True when the app was updated after it was patched: its restore data belongs to the version
+ * the updater replaced. A change to the same version is not an update and stays an error.
+ */
+function obsolete(state, current, version) {
+  return Boolean(state) && !equal(state.patched, current) && state.version !== version;
 }
 function binaryPlan(resources, requested) {
   const binary = locations(resources).binary;
@@ -280,7 +322,7 @@ export function preflight(options = {}) {
   const files = locations(resources);
   for (const filename of Object.values(files)) assertNoLinks(resources, filename);
   let info = inspectArchive(files.archive);
-  const state = readState(resources);
+  const state = readState(resources, options);
   const current = fingerprint(resources);
   const dist = path.resolve(options.dist || path.join(PROJECT, 'dist'));
   let vendorFiles = files;
@@ -297,7 +339,7 @@ export function preflight(options = {}) {
     // must start from the verified original for THIS exact installed version.
     // Never compose hooks on already patched files or reuse a stale legacy backup.
     if (state && equal(state.patched, current)) {
-      vendorFiles = locations(verifyBackup(resources, state));
+      vendorFiles = locations(verifyBackup(state));
       info = inspectArchive(vendorFiles.archive);
     }
     runtimePatch = planRuntimePatch(
@@ -325,9 +367,9 @@ function copyInstallation(source, destination) {
   const to = locations(destination);
   for (const key of Object.keys(from)) copyIfPresent(from[key], to[key]);
 }
-function verifyBackup(resources, state) {
-  const backup = path.join(resources, STATE_DIR, 'backups', state.backupId);
-  assertNoLinks(resources, backup);
+function verifyBackup(state) {
+  const backup = path.join(state.location.directory, 'backups', state.backupId);
+  assertNoLinks(state.location.root, backup);
   if (!exists(locations(backup).archive) || !equal(fingerprint(backup), state.original))
     fail('BACKUP_INVALID', `The saved original backup failed its SHA-256 check: ${backup}`);
   return backup;
@@ -338,12 +380,13 @@ export function inspectForUpdate(options = {}) {
   if (exists(path.join(resources, 'app', 'out'))) unsupported();
   for (const filename of Object.values(locations(resources))) assertNoLinks(resources, filename);
   const info = inspectArchive(locations(resources).archive);
-  const state = readState(resources);
+  const state = readState(resources, options);
   const current = fingerprint(resources);
+  if (obsolete(state, current, info.version)) return { resources, version: info.version, status: 'unmanaged' };
   if (state && !equal(state.patched, current)) {
     fail('RESTORE_REFUSED', 'This installation changed after patching, possibly during an update. Do not restore an older backup over it.');
   }
-  if (state) verifyBackup(resources, state);
+  if (state) verifyBackup(state);
   return { resources, version: info.version, status: state ? 'managed' : 'unmanaged' };
 }
 export async function packPreservingUnpacked(source, candidate, originalEntries) {
@@ -421,14 +464,16 @@ function verifyArchiveIntegrity(archive) {
   }
 }
 // Current archive, unpacked files, binary, and state participate in one reversible swap.
+// A replacement outside the installation (the state file) names its own root and a rollback path
+// next to it, because a rename cannot cross volumes.
 function swapTransaction(resources, staging, replacements, rename = fs.renameSync) {
   const steps = [];
   try {
     for (let index = 0; index < replacements.length; index++) {
-      const { target, candidate } = replacements[index];
-      assertNoLinks(resources, target);
-      const previous = path.join(staging, `rollback-${index}`);
-      const step = { target, previous, moved: false, installed: false };
+      const { target, candidate, root = resources } = replacements[index];
+      assertNoLinks(root, target);
+      const previous = replacements[index].previous || path.join(staging, `rollback-${index}`);
+      const step = { target, previous, root, moved: false, installed: false };
       steps.push(step);
       if (exists(target)) {
         rename(target, previous);
@@ -443,7 +488,7 @@ function swapTransaction(resources, staging, replacements, rename = fs.renameSyn
   } catch (error) {
     try {
       for (const step of steps.reverse()) {
-        if (step.installed) removeOwned(resources, step.target);
+        if (step.installed) removeOwned(step.root, step.target);
         if (step.moved) fs.renameSync(step.previous, step.target);
       }
     } catch (rollbackError) {
@@ -461,8 +506,11 @@ export async function deploy(options = {}, operations = {}) {
   if (options.check)
     return { action: 'check', resources: info.resources, version: info.version, binaryMode: info.plan?.mode };
   const { resources, files, state, current } = info;
-  const meta = path.join(resources, STATE_DIR);
-  assertNoLinks(resources, meta);
+  const home = stateHome(options);
+  const meta = stateDirectory(resources, options);
+  const legacyMeta = path.join(resources, LEGACY_STATE_DIR);
+  fs.mkdirSync(home, { recursive: true });
+  assertNoLinks(home, meta);
   fs.mkdirSync(meta, { recursive: true });
   const lock = path.join(meta, 'deploy.lock');
   let lockFd;
@@ -475,6 +523,10 @@ export async function deploy(options = {}, operations = {}) {
   let staging;
   let keepStaging = false;
   let originalBackup;
+  let succeeded = false;
+  let nextState = null;
+  const previousState = path.join(meta, 'previous-state.json');
+  const stateCandidate = path.join(meta, 'next-state.json');
   try {
     if (!equal(fingerprint(resources), current))
       fail('APP_CHANGED', 'The app changed during preflight. Close Antigravity and retry.');
@@ -482,9 +534,8 @@ export async function deploy(options = {}, operations = {}) {
     const candidateRoot = path.join(staging, 'candidate');
     const candidate = locations(candidateRoot);
     fs.mkdirSync(candidateRoot);
-    let nextState = null;
     if (options.restore) {
-      originalBackup = verifyBackup(resources, state);
+      originalBackup = verifyBackup(state);
       copyInstallation(originalBackup, candidateRoot);
       if (!equal(fingerprint(candidateRoot), state.original))
         fail('BACKUP_INVALID', 'The prepared restore does not match the original backup.');
@@ -533,27 +584,36 @@ export async function deploy(options = {}, operations = {}) {
       const original = repeated ? state.original : current;
       const version = repeated ? state.version : info.version;
       nextState = {
-        schema: 1,
+        schema: 2,
         version,
         backupId: backupId(version, original),
         original,
         patched: fingerprint(candidateRoot),
       };
       originalBackup = path.join(meta, 'backups', nextState.backupId);
-      assertNoLinks(resources, originalBackup);
-      if (repeated || exists(originalBackup)) verifyBackup(resources, nextState);
+      assertNoLinks(home, originalBackup);
+      if (exists(originalBackup)) verifyBackup({ ...nextState, location: { root: home, directory: meta } });
       else {
-        const backupCandidate = path.join(staging, 'original');
-        copyInstallation(resources, backupCandidate);
-        if (!equal(fingerprint(backupCandidate), current))
-          fail('APP_CHANGED', 'The app changed while its original backup was being prepared.');
-        fs.mkdirSync(path.dirname(originalBackup), { recursive: true });
-        fs.renameSync(backupCandidate, originalBackup);
+        // The original comes from the verified backup of a repeated patch (possibly one an
+        // earlier version kept inside the installation), otherwise from the app as installed.
+        const from = repeated ? verifyBackup(state) : resources;
+        const backupCandidate = fs.mkdtempSync(path.join(meta, 'incoming-'));
+        try {
+          copyInstallation(from, backupCandidate);
+          if (!equal(fingerprint(backupCandidate), original))
+            fail('APP_CHANGED', 'The app changed while its original backup was being prepared.');
+          fs.mkdirSync(path.dirname(originalBackup), { recursive: true });
+          fs.renameSync(backupCandidate, originalBackup);
+        } finally {
+          removeOwned(home, backupCandidate);
+        }
       }
     }
     if (!equal(fingerprint(resources), current))
       fail('APP_CHANGED', 'The installed app changed during packaging. No candidate was installed.');
-    const stateCandidate = path.join(staging, 'state.json');
+    const stateTarget = path.join(meta, 'state.json');
+    removeOwned(home, stateCandidate);
+    removeOwned(home, previousState);
     if (nextState) fs.writeFileSync(stateCandidate, JSON.stringify(nextState, null, 2) + '\n');
     const replacements = [
       { target: files.archive, candidate: candidate.archive },
@@ -561,9 +621,15 @@ export async function deploy(options = {}, operations = {}) {
     ];
     // Fingerprint/backup the binary always; replace it only for an explicit patch or restore.
     if (options.restore || info.plan?.bytes) replacements.push({ target: files.binary, candidate: candidate.binary });
-    replacements.push({ target: path.join(meta, 'state.json'), candidate: nextState ? stateCandidate : null });
+    replacements.push({
+      target: stateTarget,
+      candidate: nextState ? stateCandidate : null,
+      root: home,
+      previous: previousState,
+    });
     swapTransaction(resources, staging, replacements, operations.rename);
     asar.uncache(files.archive);
+    succeeded = true;
     return {
       action: options.restore ? 'restore' : 'apply',
       resources,
@@ -577,8 +643,29 @@ export async function deploy(options = {}, operations = {}) {
   } finally {
     fs.closeSync(lockFd);
     if (staging && !keepStaging) removeOwned(resources, staging);
-    if (!keepStaging) removeOwned(resources, lock);
+    if (!keepStaging) removeOwned(home, lock);
+    if (succeeded) tidyRestoreData(resources, home, meta, legacyMeta, nextState, previousState);
+    else if (!keepStaging) {
+      removeOwned(home, stateCandidate);
+      if (exists(meta) && fs.readdirSync(meta).length === 0) fs.rmdirSync(meta);
+    }
   }
+}
+/**
+ * After a successful run: a restore leaves nothing behind, and a patch keeps only the backup of
+ * the version now installed. Restore data that 2.0.x kept inside the installation is removed in
+ * both cases; its backup was copied out before the swap when it was still needed.
+ */
+function tidyRestoreData(resources, home, meta, legacyMeta, nextState, previousState) {
+  if (!nextState) removeOwned(home, meta);
+  else {
+    removeOwned(home, previousState);
+    const backups = path.join(meta, 'backups');
+    for (const name of exists(backups) ? fs.readdirSync(backups) : []) {
+      if (name !== nextState.backupId) removeOwned(home, path.join(backups, name));
+    }
+  }
+  removeOwned(resources, legacyMeta);
 }
 export function parseArgs(argv) {
   const options = {};

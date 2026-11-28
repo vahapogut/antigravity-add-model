@@ -2,6 +2,12 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Restore data outside the installation
+
+- The standalone installer keeps its restore data (manifest and original backup) in a per-user directory instead of `resources/.antigravity-model-patch`: `%LOCALAPPDATA%antigravity-add-model`, `~/Library/Application Support/antigravity-add-model` or `~/.local/state/antigravity-add-model`. The copy inside the installation pushed vendor paths past the 260-character Windows limit, and the Antigravity updater then failed with "Could not close Antigravity" (#66).
+- Restore data left inside the installation by 2.0.x is still read. The next deployment moves it out, and a restore removes it.
+- A successful restore removes the restore data, and a deployment keeps only the backup of the installed version. After an app update, the restore data of the replaced version no longer makes `update:check` refuse; a change to the same version is still refused.
+
 ### Unreleased — Standalone 2.32 to 2.35 startup layout
 
 - Recognize the standalone launcher's shared `lsDefaults.baseLsArgs` layout instead of rejecting its spread arguments with `UNSUPPORTED_RUNTIME`. Inspect the imported module without evaluating vendor code; retain rejection of unknown spreads, endpoint overrides and altered defaults.

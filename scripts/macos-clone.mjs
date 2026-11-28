@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import * as asar from '@electron/asar';
-import { deploy, walk } from './deploy.mjs';
+import { deploy, removeRestoreData, walk } from './deploy.mjs';
 
 const DEFAULT_SOURCE = '/Applications/Antigravity.app';
 const DEFAULT_TARGET = path.join(os.homedir(), 'Applications', 'Antigravity (add-model).app');
@@ -146,8 +146,8 @@ export async function cloneMacApp(options = {}, operations = {}) {
 
     const resources = path.join(clone, 'Contents', 'Resources');
     await ops.patch(resources, userDataDir);
-    // The official app is the backup; keep restore data out of the sealed bundle.
-    fs.rmSync(path.join(resources, '.antigravity-model-patch'), { recursive: true, force: true });
+    // The official app is the backup; the clone needs no restore data of its own.
+    removeRestoreData(resources);
 
     const infoFile = path.join(clone, 'Contents', 'Info.plist');
     await ops.setPlistValue(infoFile, 'CFBundleIdentifier', bundleId);
