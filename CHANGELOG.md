@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — IDE 2.7.0
+
+- `ide:check` and `ide:apply` recognize Antigravity IDE 2.7.0 (macOS build, commit `71bedb45…`), which keeps the 2.6.0 extension layout, instead of reporting `UNSUPPORTED_IDE` (#59). It goes through the same `out/main.js` and hub launcher checks as 2.6.0, so a 2.7.0 build with different launcher code is still refused without changes. Each known release commit is now tied to its IDE version.
+
 ### Unreleased — Restore data outside the installation
 
 - The standalone installer keeps its restore data (manifest and original backup) in a per-user directory instead of `resources/.antigravity-model-patch`: `%LOCALAPPDATA%antigravity-add-model`, `~/Library/Application Support/antigravity-add-model` or `~/.local/state/antigravity-add-model`. The copy inside the installation pushed vendor paths past the 260-character Windows limit, and the Antigravity updater then failed with "Could not close Antigravity" (#66).

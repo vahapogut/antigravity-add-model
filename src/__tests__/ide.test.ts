@@ -225,6 +225,49 @@ describe('verified IDE endpoint adapter', () => {
     expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
     expect(fs.readFileSync(launcher)).toEqual(originalLauncher);
   });
+  // #59: IDE 2.7.0 on macOS keeps the 2.6.0 hub launcher; the same content checks decide.
+  it('recognizes the IDE 2.7.0 release commit reported in issue #59 with the 2.6.0 launcher checks', () => {
+    const f = { ...hubEndpointFixture(), platform: 'darwin' };
+    const product = path.join(f.app, 'product.json');
+    put(
+      product,
+      fs
+        .readFileSync(product, 'utf8')
+        .replace('9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '71bedb45923debaf49871bdcb7c7d3a47918e247')
+        .replace('"ideVersion":"2.6.0"', '"ideVersion":"2.7.0"'),
+    );
+    const launcher = path.join(f.app, 'extensions/agy/vscode/extension.js');
+    const originalLauncher = fs.readFileSync(launcher);
+    expect(inspectIde(f)).toMatchObject({ declaredBy: 'core:antigravity-ide-2.6.0', ideVersion: '2.7.0' });
+    expect(configureIde({ ...f, action: 'apply' })).toMatchObject({ applied: true, launcherPatched: true });
+    expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
+    expect(fs.readFileSync(launcher)).toEqual(originalLauncher);
+  });
+  it('refuses a release commit reported with a different IDE version', () => {
+    const f = hubEndpointFixture();
+    const product = path.join(f.app, 'product.json');
+    // The 2.7.0 commit with version 2.6.0, and the 2.6.0 commit with version 2.7.0.
+    const text = fs.readFileSync(product, 'utf8');
+    put(product, text.replace('9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '71bedb45923debaf49871bdcb7c7d3a47918e247'));
+    expect(() => inspectIde(f)).toThrow('UNSUPPORTED_IDE');
+    put(product, text.replace('"ideVersion":"2.6.0"', '"ideVersion":"2.7.0"'));
+    expect(() => inspectIde(f)).toThrow('UNSUPPORTED_IDE');
+  });
+  it('refuses IDE 2.7.0 when its launcher lacks the verified hub hook', () => {
+    const f = hubEndpointFixture();
+    const product = path.join(f.app, 'product.json');
+    put(
+      product,
+      fs
+        .readFileSync(product, 'utf8')
+        .replace('9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '71bedb45923debaf49871bdcb7c7d3a47918e247')
+        .replace('"ideVersion":"2.6.0"', '"ideVersion":"2.7.0"'),
+    );
+    const launcher = path.join(f.app, 'extensions/agy/vscode/extension.js');
+    fs.writeFileSync(launcher, fs.readFileSync(launcher, 'utf8').replace('AGY_ENABLE_HUB', 'AGY_DISABLED'));
+    expect(() => configureIde({ ...f, action: 'apply' })).toThrow('UNSUPPORTED_IDE');
+    expect(fs.readFileSync(f.settings, 'utf8')).toBe('{}\n');
+  });
   it('still refuses an unknown IDE 2.6.0 release commit', () => {
     const f = hubEndpointFixture();
     const product = path.join(f.app, 'product.json');

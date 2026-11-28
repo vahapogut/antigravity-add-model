@@ -20,12 +20,14 @@ const CORE_ENDPOINT_RELEASE = 'ecfbad74d93962fc8ca485d93ab9b4f3d4cb6cf8';
 // language-server hub no longer receives --cloud_code_endpoint. The `agy` hub
 // reads CLOUD_CODE_URL instead (#42), which keeps the native Cloud Code catalog
 // and generation path. Keep the exception limited to these release commits and
-// the exact launcher shape checked below.
-const HUB_ENDPOINT_RELEASES = new Set([
+// the exact launcher shape checked below. Each release commit is bound to its IDE version.
+const HUB_ENDPOINT_RELEASES = new Map([
   // Windows build, verified live in PR #40. macOS reports the same commit (#41).
-  '9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd',
+  ['9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '2.6.0'],
   // Linux build reported in #42. Its launcher code matches the same anchor.
-  '895a06674a2fc1c62bc9d2219cd28c254fb80ed7',
+  ['895a06674a2fc1c62bc9d2219cd28c254fb80ed7', '2.6.0'],
+  // macOS build reported in #59 with the 2.6.0 extension layout; the launcher checks below still decide.
+  ['71bedb45923debaf49871bdcb7c7d3a47918e247', '2.7.0'],
 ]);
 const HUB_ENV_ANCHOR = 'AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};';
 const HUB_CLOUD_CODE_MARKER = 'agyCloudCodeUrl';
@@ -202,7 +204,7 @@ function hubLauncherPath(app) {
   return path.join(app, 'extensions/agy/vscode/extension.js');
 }
 function hubEndpointSupport(app, pkg, product) {
-  if (pkg.version !== '1.107.0' || product.ideVersion !== '2.6.0' || !HUB_ENDPOINT_RELEASES.has(product.commit) ||
+  if (pkg.version !== '1.107.0' || HUB_ENDPOINT_RELEASES.get(product.commit) !== product.ideVersion ||
       product.nameShort !== 'Antigravity IDE' || product.applicationName !== 'antigravity-ide') return false;
   const manifest = path.join(app, 'extensions/agy/package.json');
   if (!exists(manifest)) return false;

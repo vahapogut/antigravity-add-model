@@ -28,7 +28,14 @@ has not been confirmed on Windows or macOS yet. The macOS build reports the same
 release commit, and the Linux build (commit `895a0667…`, installed under
 `/opt/antigravity-ide`) is recognized from a user report. Both are accepted only
 when the launcher matches the inspected code. Please report the result in the
-issue tracker. The VS Code extension uses the same backend; see
+issue tracker.
+
+IDE **2.7.0** (macOS build, commit `71bedb45…`,
+[issue #59](https://github.com/vahapogut/antigravity-add-model/issues/59)) keeps
+the 2.6.0 extension layout and is treated the same way: it is accepted only when
+`out/main.js` and the hub launcher contain the same inspected code as 2.6.0, and
+refused otherwise without changing files. It is recognized from a user report and
+has not been run live yet. The VS Code extension uses the same backend; see
 [VS Code extension](vscode.md).
 Install the IDE edition from the [official download page](https://antigravity.google/download).
 
