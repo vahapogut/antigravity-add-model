@@ -288,6 +288,23 @@ describe('standalone deployment with real ASAR fixtures', () => {
     expectNoRestoreData(f.resources);
   });
 
+  // macOS exposes /private/var as /var, and an app path may be reached through a link.
+  it.skipIf(process.platform === 'win32')(
+    'uses one restore-data directory for every path to the same installation',
+    async () => {
+      const f = await fixture();
+      const alias = path.join(f.root, 'aliased-app');
+      fs.symlinkSync(path.dirname(f.resources), alias, 'dir');
+      const aliasedResources = path.join(alias, 'resources');
+      expect(stateDirectory(aliasedResources)).toBe(stateDirectory(f.resources));
+      expect(stateDirectory(f.resources)).toBe(stateDirectory(fs.realpathSync(f.resources)));
+      const result = await deploy({ ...f, resources: aliasedResources });
+      expect(path.relative(stateDirectory(f.resources), result.backup).startsWith('..')).toBe(false);
+      await deploy({ resources: f.resources, restore: true });
+      expectNoRestoreData(f.resources);
+    },
+  );
+
   it('restores from restore data that an earlier version left inside the installation, then removes it', async () => {
     const f = await fixture();
     const original = fingerprint(f.resources);

@@ -192,7 +192,10 @@ function stateHome(options = {}) {
  * Windows limit, and the updater replaces that directory anyway (#66).
  */
 export function stateDirectory(resources, options = {}) {
-  const key = createHash('sha256').update(path.resolve(resources)).digest('hex').slice(0, 16);
+  // One directory per installation, however it is reached: macOS exposes /private/var as /var,
+  // and an app path may lead through a link. The installer itself works on the resolved path.
+  const canonical = exists(resources) ? fs.realpathSync(resources) : path.resolve(resources);
+  const key = createHash('sha256').update(canonical).digest('hex').slice(0, 16);
   return path.join(stateHome(options), 'deployments', key);
 }
 /** Removes the restore data of an installation, wherever this or an earlier version kept it. */
