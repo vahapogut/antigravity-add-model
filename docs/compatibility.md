@@ -166,8 +166,29 @@ bash deploy_linux.sh --resources /opt/antigravity/resources
 `.app` directory. `--check` performs preflight only. Reopen the application
 manually after a successful deployment.
 
-The installer keeps version/fingerprint-specific restore data in
-`Resources/.antigravity-model-patch`. To undo its last deployment:
+The installer keeps version/fingerprint-specific restore data (a manifest and a
+copy of the original files) outside the installation, in a per-user directory:
+
+| System | Directory |
+|---|---|
+| Windows | `%LOCALAPPDATA%\antigravity-add-model\deployments\<id>` |
+| macOS | `~/Library/Application Support/antigravity-add-model/deployments/<id>` |
+| Linux | `${XDG_STATE_HOME:-~/.local/state}/antigravity-add-model/deployments/<id>` |
+
+`<id>` is derived from the resources path, so each installation has its own
+directory. `ANTIGRAVITY_ADDON_STATE_DIR` replaces the per-user directory.
+
+Versions up to 2.0.x kept this data inside the installation, in
+`resources/.antigravity-model-patch`. A full copy of the app in there made the
+Windows updater fail with "Could not close Antigravity" on paths longer than
+260 characters, and restoring did not remove it (issue #66). The installer
+still reads that directory. The next deployment moves it out, and a restore
+removes it. A successful restore also removes the per-user restore data, and a
+new deployment keeps only the backup of the version that is installed. After an
+app update the old restore data no longer blocks `update:check`; the next
+deployment replaces it.
+
+To undo the last deployment:
 
 ```sh
 node scripts/deploy.mjs --restore --resources "/path/to/Resources"

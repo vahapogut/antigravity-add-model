@@ -5,7 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import * as asar from '@electron/asar';
-import { deploy, fingerprint, REQUIRED_BUILD_FILES } from '../../scripts/deploy.mjs';
+import { deploy, fingerprint, REQUIRED_BUILD_FILES, stateDirectory } from '../../scripts/deploy.mjs';
 import { configureIde } from '../../scripts/ide.mjs';
 import { classifyUpdateProcesses, inspectUpdateInstallation, listWindowsProcesses, parseUpdateArgs, probeWindowsMutexes, updatePreflight } from '../../scripts/update-preflight.mjs';
 
@@ -303,8 +303,8 @@ describe('Windows update recovery', () => {
   it('refuses a changed installation or corrupted backup before stopping a service', async () => {
     for (const problem of ['installation', 'backup']) {
       const f = await standalone(); await deploy(f);
-      const state = JSON.parse(fs.readFileSync(path.join(f.resources, '.antigravity-model-patch/state.json'), 'utf8'));
-      const target = problem === 'installation' ? f.resources : path.join(f.resources, '.antigravity-model-patch/backups', state.backupId);
+      const state = JSON.parse(fs.readFileSync(path.join(stateDirectory(f.resources), 'state.json'), 'utf8'));
+      const target = problem === 'installation' ? f.resources : path.join(stateDirectory(f.resources), 'backups', state.backupId);
       put(path.join(target, 'bin/language_server.exe'), 'changed');
       const before = fingerprint(f.resources); const hooks = quiet();
       await expect(updatePreflight({ ...f, command: 'prepare' }, hooks)).rejects.toThrow(problem === 'installation' ? 'RESTORE_REFUSED' : 'BACKUP_INVALID');

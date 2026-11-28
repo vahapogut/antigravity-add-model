@@ -6,7 +6,15 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import * as asar from '@electron/asar';
-import { deploy, fingerprint, parseArgs, preflight, REQUIRED_BUILD_FILES } from '../../scripts/deploy.mjs';
+import {
+  deploy,
+  fingerprint,
+  inspectForUpdate,
+  parseArgs,
+  preflight,
+  REQUIRED_BUILD_FILES,
+  stateDirectory,
+} from '../../scripts/deploy.mjs';
 import {
   legacySharedLsDefaults,
   legacySharedLsServer,
@@ -34,8 +42,26 @@ function readArchive(resources: string, filename: string) {
   return asar.extractFile(archive, path.normalize(filename)).toString();
 }
 
+function expectNoRestoreData(resources: string) {
+  expect(fs.existsSync(stateDirectory(resources))).toBe(false);
+  expect(fs.existsSync(path.join(resources, '.antigravity-model-patch'))).toBe(false);
+}
+
+/** Turns the restore data of the last deployment into the layout of 2.0.x and earlier, inside the installation. */
+function moveRestoreDataIntoInstallation(resources: string) {
+  const directory = stateDirectory(resources);
+  const current = JSON.parse(fs.readFileSync(path.join(directory, 'state.json'), 'utf8'));
+  const legacyId = `v-${current.version}-${createHash('sha256').update(JSON.stringify(current.original)).digest('hex')}`;
+  const legacy = path.join(resources, '.antigravity-model-patch');
+  fs.mkdirSync(path.join(legacy, 'backups'), { recursive: true });
+  fs.renameSync(path.join(directory, 'backups', current.backupId), path.join(legacy, 'backups', legacyId));
+  fs.writeFileSync(path.join(legacy, 'state.json'), JSON.stringify({ ...current, schema: 1, backupId: legacyId }));
+  fs.rmSync(directory, { recursive: true });
+  return legacy;
+}
+
 function state(resources: string) {
-  return JSON.parse(fs.readFileSync(path.join(resources, '.antigravity-model-patch', 'state.json'), 'utf8'));
+  return JSON.parse(fs.readFileSync(path.join(stateDirectory(resources), 'state.json'), 'utf8'));
 }
 
 async function installVendor(
@@ -151,7 +177,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     const result = await deploy({ ...f, check: true });
     expect(result.action).toBe('check');
     expect(fingerprint(f.resources)).toEqual(before);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it('adds hooks while preserving current vendor APIs, dependencies, and every unpacked file', async () => {
@@ -206,7 +232,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     await expect(deploy(f)).rejects.toThrow('UNSAFE_PATH');
     expect(fs.readFileSync(path.join(f.resources, 'app.asar'))).toEqual(original);
     expect(fs.readFileSync(path.join(unpacked, 'native/helper.dat'))).toEqual(sentinel);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it.skipIf(process.platform === 'win32')(
@@ -244,9 +270,72 @@ describe('standalone deployment with real ASAR fixtures', () => {
       expect(() => fingerprint(aliasedResources)).toThrow('UNSAFE_PATH');
       await expect(deploy({ ...f, resources: aliasedResources })).rejects.toThrow('UNSAFE_PATH');
       expect(fs.readFileSync(path.join(f.resources, 'app.asar'))).toEqual(archiveBefore);
-      expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+      expectNoRestoreData(f.resources);
     },
   );
+
+  // #66: a full copy of the app inside resources made the vendor updater fail on Windows paths
+  // that exceed 260 characters, and restoring did not remove it.
+  it('keeps restore data outside the installation and removes it after a restore', async () => {
+    const f = await fixture();
+    const original = fingerprint(f.resources);
+    const result = await deploy(f);
+    expect(fs.readdirSync(f.resources).some((name) => name.startsWith('.antigravity'))).toBe(false);
+    expect(path.relative(stateDirectory(f.resources), result.backup).startsWith('..')).toBe(false);
+    expect(state(f.resources).original).toEqual(original);
+    await deploy({ resources: f.resources, restore: true });
+    expect(fingerprint(f.resources)).toEqual(original);
+    expectNoRestoreData(f.resources);
+  });
+
+  it('restores from restore data that an earlier version left inside the installation, then removes it', async () => {
+    const f = await fixture();
+    const original = fingerprint(f.resources);
+    await deploy(f);
+    const legacy = moveRestoreDataIntoInstallation(f.resources);
+    expect(inspectForUpdate({ resources: f.resources }).status).toBe('managed');
+    await deploy({ resources: f.resources, restore: true });
+    expect(fingerprint(f.resources)).toEqual(original);
+    expect(fs.existsSync(legacy)).toBe(false);
+    expectNoRestoreData(f.resources);
+  });
+
+  it('moves restore data left inside the installation out of it on the next deployment', async () => {
+    const f = await fixture();
+    const original = fingerprint(f.resources);
+    await deploy(f);
+    const legacy = moveRestoreDataIntoInstallation(f.resources);
+    put(path.join(f.dist, 'desktop.js'), '// second patch\n');
+    await deploy(f);
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(state(f.resources).original).toEqual(original);
+    expect(readArchive(f.resources, 'dist/modelPatch/desktop.js')).toBe('// second patch\n');
+    expect(readArchive(f.resources, 'dist/main.js').match(/modelPatch\/desktop/g)).toHaveLength(1);
+    await deploy({ resources: f.resources, restore: true });
+    expect(fingerprint(f.resources)).toEqual(original);
+    expectNoRestoreData(f.resources);
+  });
+
+  it('treats restore data of an earlier app version as obsolete after an app update', async () => {
+    const f = await fixture();
+    await deploy(f);
+    await installVendor(f.root, f.resources, '2.0.2');
+    const upgraded = fingerprint(f.resources);
+    // The update replaced the app; the old restore data must not block update checks.
+    expect(inspectForUpdate({ resources: f.resources }).status).toBe('unmanaged');
+    await deploy(f);
+    expect(fs.readdirSync(path.join(stateDirectory(f.resources), 'backups'))).toHaveLength(1);
+    await deploy({ resources: f.resources, restore: true });
+    expect(fingerprint(f.resources)).toEqual(upgraded);
+    expectNoRestoreData(f.resources);
+  });
+
+  it('still refuses update checks when the same app version was changed outside the installer', async () => {
+    const f = await fixture({ binary: endpoint });
+    await deploy(f);
+    put(path.join(f.resources, 'bin/language_server.exe'), 'changed outside the installer');
+    expect(() => inspectForUpdate({ resources: f.resources })).toThrow('RESTORE_REFUSED');
+  });
 
   it('ignores a stale legacy backup and creates a fresh restore point for an app upgrade', async () => {
     const f = await fixture();
@@ -279,7 +368,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     expect(readArchive(f.resources, 'dist/main.js').match(/modelPatch\/desktop/g)).toHaveLength(1);
     await deploy({ resources: f.resources, restore: true });
     expect(fingerprint(f.resources)).toEqual(original);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch/state.json'))).toBe(false);
+    expect(fs.existsSync(path.join(stateDirectory(f.resources), 'state.json'))).toBe(false);
   });
 
   it('recovers the vendor runtime when upgrading a recorded legacy overlay installation', async () => {
@@ -296,7 +385,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     await asar.createPackageWithOptions(oldOverlay, path.join(f.resources, 'app.asar'), { unpackDir: 'native' });
     asar.uncacheAll();
     put(
-      path.join(f.resources, '.antigravity-model-patch/state.json'),
+      path.join(stateDirectory(f.resources), 'state.json'),
       JSON.stringify({
         ...manifest,
         patched: fingerprint(f.resources),
@@ -321,7 +410,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     await expect(deploy({ ...f, check: true })).rejects.toThrow('UNSUPPORTED_RUNTIME');
     await expect(deploy(f)).rejects.toThrow('UNSUPPORTED_RUNTIME');
     expect(fingerprint(f.resources)).toEqual(before);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it('a failed pack leaves archive, unpacked files, and binary byte-identical', async () => {
@@ -339,7 +428,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
       ),
     ).rejects.toThrow('simulated pack failure');
     expect(fingerprint(f.resources)).toEqual(original);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch/state.json'))).toBe(false);
+    expect(fs.existsSync(path.join(stateDirectory(f.resources), 'state.json'))).toBe(false);
     expect(fs.readdirSync(f.resources).some((item) => item.startsWith('.antigravity-patch-'))).toBe(false);
   });
 
@@ -411,7 +500,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
     await deploy(f);
     const patched = fingerprint(f.resources);
     put(
-      path.join(f.resources, '.antigravity-model-patch/state.json'),
+      path.join(stateDirectory(f.resources), 'state.json'),
       JSON.stringify({ ...state(f.resources), backupId: '../../outside' }),
     );
     await expect(deploy({ resources: f.resources, restore: true })).rejects.toThrow('INVALID_STATE');
@@ -454,14 +543,14 @@ describe('standalone deployment with real ASAR fixtures', () => {
     const original = fingerprint(f.resources);
     await expect(deploy(f)).rejects.toThrow('NOT_SUPPORTED');
     expect(fingerprint(f.resources)).toEqual(original);
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it('reports missing app and missing compiled build before creating state', async () => {
     const f = await fixture();
     await expect(deploy({ resources: path.join(f.root, 'absent'), dist: f.dist })).rejects.toThrow('APP_NOT_FOUND');
     await expect(deploy({ ...f, dist: path.join(f.root, 'no-build') })).rejects.toThrow('BUILD_MISSING');
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it.each(['proxy/listen.js', 'customIpc.js', 'customPreload.js', 'desktop.js'])(
@@ -470,7 +559,7 @@ describe('standalone deployment with real ASAR fixtures', () => {
       const f = await fixture();
       fs.unlinkSync(path.join(f.dist, filename));
       await expect(deploy(f)).rejects.toThrow('BUILD_MISSING');
-      expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+      expectNoRestoreData(f.resources);
     },
   );
 });
@@ -517,7 +606,7 @@ describe('optional fixed-port Windows language-server patch', () => {
     expect(fingerprint(f.resources)).toEqual(original);
     fs.unlinkSync(path.join(f.resources, 'bin/language_server.exe'));
     await expect(deploy({ ...f, patchLanguageServer: true })).rejects.toThrow('BINARY_NOT_FOUND');
-    expect(fs.existsSync(path.join(f.resources, '.antigravity-model-patch'))).toBe(false);
+    expectNoRestoreData(f.resources);
   });
 
   it('parses explicit options and rejects contradictory or incomplete arguments', () => {
