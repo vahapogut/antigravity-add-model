@@ -43,7 +43,11 @@ const storageAPI = { getCustomModels: () => electron_1.ipcRenderer.invoke('model
 window.addEventListener('DOMContentLoaded', () => storageAPI.getCustomModels());
 `;
 
-function fixture(overrides: Record<string, string> = {}, build = customPreload, contextBuild = '// context preload fixture') {
+function fixture(
+  overrides: Record<string, string> = {},
+  build = customPreload,
+  contextBuild = '// context preload fixture',
+) {
   const files: Record<string, string> = {
     'dist/main.js': vendorMain,
     'dist/languageServer.js': vendorServer,
@@ -313,5 +317,127 @@ describe('vendor runtime adapter', () => {
     "import('./other.js');",
   ])('rejects a custom preload that breaks its isolated sandbox contract: %s', (source) => {
     expect(() => fixture({}, source).plan()).toThrow('UNSUPPORTED_RUNTIME');
+  });
+});
+
+const vendorDefaults = `
+exports.baseLsArgs = baseLsArgs;
+exports.LS_API_SERVER_URL = 'https://generativelanguage.googleapis.com';
+exports.LS_CLOUD_CODE_ENDPOINT = 'https://daily-cloudcode-pa.googleapis.com';
+function baseLsArgs(opts) {
+  return ['--standalone', '--https_server_port', String(opts.httpsServerPort),
+    '--api_server_url', exports.LS_API_SERVER_URL,
+    '--cloud_code_endpoint', exports.LS_CLOUD_CODE_ENDPOINT];
+}
+`;
+
+const vendorServerWithDefaults = `
+const lsDefaults = require('./lsDefaults');
+exports.startLanguageServer = startLanguageServer;
+exports.setupLocalCertTrust = () => 'vendor certificate policy';
+function startLanguageServer(port, csrf, options = {}) {
+  const { headless, wsl } = options;
+  return new Promise((resolve) => {
+    record('vendor-start');
+    const args = [...lsDefaults.baseLsArgs({ ideVersion: '2.34.0', httpsServerPort: port, appDataDir: 'Antigravity' }),
+      '--enable_sidecars'];
+    if (headless) args.push('--headless');
+    if (wsl) args.push('--wsl-distro=' + wsl.distro);
+    resolve({ args, wsl });
+  });
+}
+`;
+
+type StartLanguageServer = (
+  port: number,
+  csrf: string,
+  options?: Record<string, unknown>,
+) => Promise<{ args: string[]; wsl?: unknown }>;
+
+type DefaultsExports = {
+  baseLsArgs: (opts: { ideVersion: string; httpsServerPort: number; appDataDir?: string }) => string[];
+  LS_API_SERVER_URL: string;
+  LS_CLOUD_CODE_ENDPOINT: string;
+};
+
+function defaultsPlan(overrides: Record<string, string> = {}): Map<string, Buffer> {
+  const files: Record<string, string> = {
+    'dist/main.js': vendorMain,
+    'dist/lsDefaults.js': vendorDefaults,
+    'dist/languageServer.js': vendorServerWithDefaults,
+    'dist/preload.js': vendorPreload,
+    ...overrides,
+  };
+  const readBuild = vi.fn((name: string) =>
+    Buffer.from(name === 'customPreload.js' ? customPreload : '// context preload fixture'),
+  );
+  return planRuntimePatch((name: string) => Buffer.from(files[name]), readBuild) as Map<string, Buffer>;
+}
+
+function defaultsRuntime(overrides: Record<string, string> = {}) {
+  const plan = defaultsPlan(overrides);
+  const defaults = {} as DefaultsExports;
+  runInNewContext(plan.get('dist/lsDefaults.js')!.toString(), { exports: defaults });
+  const exports: Record<string, StartLanguageServer> = {};
+  const record = vi.fn();
+  const startProxy = vi.fn().mockResolvedValue(61009);
+  runInNewContext(plan.get('dist/languageServer.js')!.toString(), {
+    exports,
+    record,
+    require: (name: string) =>
+      ({
+        './lsDefaults': defaults,
+        './modelPatch/proxy': { startProxy },
+        electron: { app: { getVersion: () => '2.34.0' } },
+      })[name],
+  });
+  return { exports, record, startProxy, defaults };
+}
+
+describe('language-server defaults adapter (2.34+)', () => {
+  it('routes local endpoints through the proxy and leaves remote args on vendor endpoints', async () => {
+    const runtime = defaultsRuntime();
+    const { args } = await runtime.exports.startLanguageServer(60123, 'csrf');
+    expect(args[args.indexOf('--api_server_url') + 1]).toBe('http://localhost:61009');
+    expect(args[args.indexOf('--cloud_code_endpoint') + 1]).toBe('http://localhost:61009');
+    const remote = runtime.defaults.baseLsArgs({ ideVersion: '2.34.0', httpsServerPort: 0, appDataDir: 'Antigravity' });
+    expect(remote[remote.indexOf('--api_server_url') + 1]).toBe('https://generativelanguage.googleapis.com');
+    expect(remote[remote.indexOf('--cloud_code_endpoint') + 1]).toBe('https://daily-cloudcode-pa.googleapis.com');
+  });
+
+  it('awaits the proxy before the language server starts', async () => {
+    const runtime = defaultsRuntime();
+    let resolvePort!: (port: number) => void;
+    runtime.startProxy.mockImplementation(() => new Promise<number>((resolve) => (resolvePort = resolve)));
+    const pending = runtime.exports.startLanguageServer(60123, 'csrf');
+    expect(runtime.record).not.toHaveBeenCalled();
+    resolvePort(61010);
+    const { args } = await pending;
+    expect(args[args.indexOf('--api_server_url') + 1]).toBe('http://localhost:61010');
+  });
+
+  it('keeps vendor endpoints and skips the proxy for WSL', async () => {
+    const runtime = defaultsRuntime();
+    const wsl = { distro: 'Ubuntu', binaryPath: '/opt/vendor/language_server' };
+    const result = await runtime.exports.startLanguageServer(60123, 'csrf', { wsl });
+    expect(runtime.startProxy).not.toHaveBeenCalled();
+    expect(result.args[result.args.indexOf('--api_server_url') + 1]).toBe('https://generativelanguage.googleapis.com');
+    expect(result.args[result.args.indexOf('--cloud_code_endpoint') + 1]).toBe(
+      'https://daily-cloudcode-pa.googleapis.com',
+    );
+    expect(result.args).toContain('--wsl-distro=Ubuntu');
+  });
+
+  it('propagates a proxy startup failure before the language server starts', async () => {
+    const runtime = defaultsRuntime();
+    const error = new Error('Port unavailable');
+    runtime.startProxy.mockRejectedValue(error);
+    await expect(runtime.exports.startLanguageServer(0, 'csrf')).rejects.toBe(error);
+    expect(runtime.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects repatching a vendor defaults file that already carries the marker', () => {
+    const patched = Object.fromEntries([...defaultsPlan()].map(([name, data]) => [name, data.toString()]));
+    expect(() => defaultsPlan(patched)).toThrow('already patched');
   });
 });

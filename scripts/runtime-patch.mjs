@@ -262,15 +262,149 @@ function patchPreload(vendorBytes, augmentations) {
   ]);
 }
 
+function calleeName(expression) {
+  if (ts.isIdentifier(expression)) return expression.text;
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  if (ts.isParenthesizedExpression(expression)) return calleeName(expression.expression);
+  if (ts.isBinaryExpression(expression)) return calleeName(expression.right);
+  return '';
+}
+
 /**
- * Return only the three modified vendor files. Callbacks synchronously return
+ * 2.34+ builds the language-server argv in baseLsArgs, so route its endpoints to the local proxy.
+ * The override is passed as an option, never through a process-global: remote/SSH args reuse the
+ * same function and must keep the vendor endpoints.
+ */
+function patchLsDefaults(bytes) {
+  const file = 'dist/lsDefaults.js';
+  const { source, tree } = parse(file, bytes);
+  const fn = one(
+    file,
+    matching(tree, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'baseLsArgs'),
+    'baseLsArgs function',
+  );
+  if (fn.parent !== tree || !fn.body || fn.parameters.length !== 1 || !ts.isIdentifier(fn.parameters[0].name)) {
+    unsupported(file, 'unrecognized baseLsArgs signature');
+  }
+  if (matching(fn.body, (node) => ts.isIdentifier(node) && node.text === LOCAL_URL).length) {
+    unsupported(file, `reserved identifier ${LOCAL_URL} already exists`);
+  }
+  const edits = [];
+  for (const flag of ['--api_server_url', '--cloud_code_endpoint', '--inference_api_server_url']) {
+    const literals = matching(fn.body, (node) => ts.isStringLiteral(node) && node.text === flag);
+    if (!literals.length) {
+      if (flag === '--inference_api_server_url') continue;
+      unsupported(file, `expected ${flag} in the base arguments array`);
+    }
+    const entry = one(file, literals, flag);
+    const array = entry.parent;
+    if (!ts.isArrayLiteralExpression(array)) unsupported(file, `${flag} must occur in the base arguments array`);
+    const value = array.elements[array.elements.indexOf(entry) + 1];
+    const isEndpoint =
+      value &&
+      ((ts.isStringLiteral(value) && value.text.startsWith('https://')) ||
+        (ts.isPropertyAccessExpression(value) &&
+          ts.isIdentifier(value.expression) &&
+          value.expression.text === 'exports' &&
+          value.name.text.startsWith('LS_')));
+    if (!isEndpoint) unsupported(file, `${flag} must reference a vendor LS endpoint`);
+    edits.push({ start: value.getStart(tree), end: value.end, text: `(modelPatchUrl || ${value.getText(tree)})` });
+  }
+  const opts = fn.parameters[0].name.text;
+  edits.push({
+    start: fn.body.getStart(tree) + 1,
+    text:
+      `\n    ${MARKER}\n` +
+      `    const modelPatchUrl = typeof ${opts}.${LOCAL_URL} === 'string' ? ${opts}.${LOCAL_URL} : undefined;\n`,
+  });
+  edits.push({ start: source.length, text: `\n;${MARKER}\n` });
+  return applyEdits(file, source, edits);
+}
+
+/** Hand the proxy override to baseLsArgs from startLanguageServer, before the LS spawn. */
+function patchLanguageServerWithDefaults(bytes) {
+  const file = 'dist/languageServer.js';
+  const { source, tree } = parse(file, bytes);
+  const fn = one(
+    file,
+    matching(tree, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'startLanguageServer'),
+    'startLanguageServer function',
+  );
+  if (
+    fn.parent !== tree ||
+    !fn.body ||
+    fn.asteriskToken ||
+    fn.parameters.length !== 3 ||
+    fn.parameters.some((parameter) => !ts.isIdentifier(parameter.name))
+  ) {
+    unsupported(file, 'unrecognized startLanguageServer signature');
+  }
+  const options = fn.parameters[2];
+  const hasOptions =
+    options.name.text === 'options' &&
+    options.initializer &&
+    ts.isObjectLiteralExpression(options.initializer) &&
+    options.initializer.properties.length === 0;
+  const legacyHeadless = options.name.text === 'headless' && !options.initializer;
+  if (!hasOptions && !legacyHeadless) unsupported(file, 'expected options = {} or legacy headless parameter');
+  if (matching(tree, (node) => ts.isIdentifier(node) && node.text === LOCAL_URL).length) {
+    unsupported(file, `reserved identifier ${LOCAL_URL} already exists`);
+  }
+  const call = one(
+    file,
+    matching(
+      fn.body,
+      (node) =>
+        ts.isCallExpression(node) &&
+        node.arguments.length === 1 &&
+        ts.isObjectLiteralExpression(node.arguments[0]) &&
+        calleeName(node.expression) === 'baseLsArgs',
+    ),
+    'baseLsArgs(...) call',
+  );
+  const returned = one(file, fn.body.statements.filter(ts.isReturnStatement), 'returned startup Promise');
+  const proxy = `'http://localhost:' + (await require('./modelPatch/proxy').startProxy())`;
+  const edits = [
+    {
+      start: returned.getStart(tree),
+      text: `${MARKER}\n    const ${LOCAL_URL} = ${hasOptions ? `options.wsl ? undefined : ${proxy}` : proxy};\n    `,
+    },
+    { start: call.arguments[0].getStart(tree) + 1, text: ` ${LOCAL_URL}: ${LOCAL_URL},` },
+  ];
+  if (!fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) {
+    edits.push({ start: fn.getStart(tree), text: 'async ' });
+  }
+  return applyEdits(file, source, edits);
+}
+
+function planLanguageServerPatch(readVendorFile) {
+  let lsDefaults = null;
+  try {
+    lsDefaults = readVendorFile('dist/lsDefaults.js');
+  } catch {
+    lsDefaults = null;
+  }
+  if (lsDefaults === null) {
+    return [['dist/languageServer.js', patchLanguageServer(readInput(readVendorFile, 'dist/languageServer.js'))]];
+  }
+  if (!Buffer.isBuffer(lsDefaults) && typeof lsDefaults !== 'string') {
+    unsupported('dist/lsDefaults.js', 'required runtime file did not return Buffer or string contents');
+  }
+  return [
+    ['dist/lsDefaults.js', patchLsDefaults(lsDefaults)],
+    ['dist/languageServer.js', patchLanguageServerWithDefaults(readInput(readVendorFile, 'dist/languageServer.js'))],
+  ];
+}
+
+/**
+ * Return only the modified vendor files. Callbacks synchronously return
  * Buffer/string contents. Vendor paths are archive-relative; build paths are
  * relative to dist. The caller separately copies its build into dist/modelPatch.
  */
 export function planRuntimePatch(readVendorFile, readBuildFile, userDataDir) {
   return new Map([
     ['dist/main.js', patchMain(readInput(readVendorFile, 'dist/main.js'), userDataDir)],
-    ['dist/languageServer.js', patchLanguageServer(readInput(readVendorFile, 'dist/languageServer.js'))],
+    ...planLanguageServerPatch(readVendorFile),
     [
       'dist/preload.js',
       patchPreload(
