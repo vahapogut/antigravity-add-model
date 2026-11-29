@@ -2,6 +2,11 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Duplicate model names and inherited subagent models
+
+- A model name that appears more than once in `custom_models.json` no longer gets a second native picker identity. Only the first entry is active, and the model list says so for the others. A blank display name falls back to the provider model ID, then to the short model name (#76).
+- An inherited subagent whose request arrives on a different custom model keeps that model instead of being switched back to the parent's model. This lets separate Orchestrator and Executor endpoints work; an explicit subagent model still takes precedence (#77).
+
 ### Unreleased — IDE 2.7.0
 
 - `ide:check` and `ide:apply` recognize Antigravity IDE 2.7.0 (macOS build, commit `71bedb45…`), which keeps the 2.6.0 extension layout, instead of reporting `UNSUPPORTED_IDE` (#59). It goes through the same `out/main.js` and hub launcher checks as 2.6.0, so a 2.7.0 build with different launcher code is still refused without changes. Each known release commit is now tied to its IDE version.

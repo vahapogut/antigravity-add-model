@@ -584,9 +584,7 @@ describe('subagent routing at the common Gemini boundary', () => {
       ...parent(),
       tools: [
         {
-          functionDeclarations: [
-            { name: 'invoke_subagent', parameters: flatSchema },
-          ],
+          functionDeclarations: [{ name: 'invoke_subagent', parameters: flatSchema }],
         },
       ],
     };
@@ -638,10 +636,7 @@ describe('subagent routing at the common Gemini boundary', () => {
     // History replay restores the custom Model so parent does not retry
     const historyBody: GeminiBody = {
       ...parent(),
-      contents: [
-        ...parent().contents,
-        rewritten.content,
-      ],
+      contents: [...parent().contents, rewritten.content],
     };
     const restored = bridge.prepareRequest(historyBody, resolve);
     const restoredCall = restored.body.contents[1].parts[0].functionCall as {
@@ -649,5 +644,34 @@ describe('subagent routing at the common Gemini boundary', () => {
     };
     expect(restoredCall.args.Model).toBe('custom-a');
     expect(restoredCall.args.Prompt).toBe('Perform deep research');
+  });
+  describe('incoming HTTP model for inherited subagents', () => {
+    function inheritedChild(parentModel: string, selector?: string) {
+      const bridge = new SubagentRoutingBridge();
+      const context = bridge.prepareRequest(parent('parent'), resolve, parentModel).context;
+      context.modelName = parentModel;
+      const rewritten = bridge.rewriteCandidate(candidate([selector]), context, resolve);
+      return { bridge, rewritten };
+    }
+
+    it('honors a distinct incoming custom model and keeps it on later turns', () => {
+      const { bridge, rewritten } = inheritedChild('custom-a');
+      const first = bridge.prepareRequest(child(prompt(rewritten)), resolve, 'custom-b');
+      expect(first.modelName).toBe('custom-b');
+      const later = bridge.prepareRequest(child('Follow-up'), resolve, 'custom-b');
+      expect(later.modelName).toBe('custom-b');
+    });
+
+    it('keeps the parent model when the incoming model matches the parent or is absent', () => {
+      const same = inheritedChild('custom-a');
+      expect(same.bridge.prepareRequest(child(prompt(same.rewritten)), resolve, 'custom-a').modelName).toBe('custom-a');
+      const absent = inheritedChild('custom-a');
+      expect(absent.bridge.prepareRequest(child(prompt(absent.rewritten)), resolve).modelName).toBe('custom-a');
+    });
+
+    it('does not let the incoming model override an explicit subagent model', () => {
+      const { bridge, rewritten } = inheritedChild('custom-a', 'custom-c');
+      expect(bridge.prepareRequest(child(prompt(rewritten)), resolve, 'custom-b').modelName).toBe('custom-c');
+    });
   });
 });

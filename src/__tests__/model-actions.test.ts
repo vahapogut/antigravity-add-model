@@ -6,6 +6,7 @@ import { createModelManager } from '../modelManagement';
 import { createModelActions } from '../modelActions';
 import { allocateModelIdentities, NATIVE_MODEL_CAPACITY } from '../modelIdentity';
 import type { ModelEntry } from '../modelStore';
+import { fallbackModelDisplayName } from '../proxy/modelCatalog';
 
 const directories: string[] = [];
 const codec = {
@@ -84,20 +85,30 @@ describe('shared management model identity responses', () => {
   it('returns computed checkpoint metadata to both managers without persisting it', () => {
     const f = fixture();
     f.manager.saveModel({
-      ...example, contextWindow: 85000, maxOutputTokens: 8192,
-      compactionReasoningEffort: 'low', compactionThresholdPercent: 80,
+      ...example,
+      contextWindow: 85000,
+      maxOutputTokens: 8192,
+      compactionReasoningEffort: 'low',
+      compactionThresholdPercent: 80,
     });
     const [returned] = f.list();
     expect(returned).toMatchObject({ contextWindow: 85000, nativeContextWindow: 90000, nativeMaxOutputTokens: 8192 });
     const experiments = returned.nativeModelExperiments as { experiments: Record<string, { stringValue: string }> };
     expect(JSON.parse(experiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER.stringValue)).toEqual({
-      useLastPlannerModel: true, maxOutputTokens: 8192, tokenThreshold: 68000, maxTokenLimit: 75784,
+      useLastPlannerModel: true,
+      maxOutputTokens: 8192,
+      tokenThreshold: 68000,
+      maxTokenLimit: 75784,
     });
     f.actions['storage:save-custom-model'](returned);
     expect(f.manager.store.read()[0]).not.toHaveProperty('nativeModelExperiments');
     expect(f.manager.store.read()[0]).toMatchObject({ compactionThresholdPercent: 80, contextWindow: 85000 });
     expect(f.list()[0].nativeModelExperiments).toEqual(experiments);
-    f.actions['storage:save-custom-model']({ ...returned, compactionThresholdPercent: undefined, compactionReasoningEffort: undefined });
+    f.actions['storage:save-custom-model']({
+      ...returned,
+      compactionThresholdPercent: undefined,
+      compactionReasoningEffort: undefined,
+    });
     expect(f.list()[0].nativeModelExperiments).toBeUndefined();
   });
 
@@ -160,5 +171,30 @@ describe('shared management model identity responses', () => {
     expect(new Set(available.map((model) => model.nativeModelId)).size).toBe(NATIVE_MODEL_CAPACITY);
     expect(response.filter((model) => !model.nativePickerAvailable)).toMatchObject([{ nativeModelId: undefined }]);
     expect(response.find((model) => !model.nativePickerAvailable)?.nativePickerError).toContain('capacity reached');
+  });
+});
+
+describe('duplicate names and blank labels', () => {
+  it('gives the native picker identity only to the first model with a name', () => {
+    const f = fixture();
+    f.manager.saveModel(example);
+    const [first] = f.manager.store.list();
+    f.manager.store.list = () => [first, { ...first, displayName: 'Duplicate' }];
+    const response = f.list();
+    expect(response[0]).toMatchObject({ nativePickerAvailable: true });
+    expect(response[0].nativePickerError).toBeUndefined();
+    expect(response[1]).toMatchObject({
+      nativePickerAvailable: false,
+      nativePickerError: 'Duplicate model name in configuration; only the first entry is active in the native picker.',
+    });
+    expect(response[1].nativeModelId).toBeUndefined();
+  });
+
+  it('falls back from a blank displayName to the external name and then the short model name', () => {
+    expect(fallbackModelDisplayName({ name: 'models/a', displayName: ' Shown ' })).toBe('Shown');
+    expect(fallbackModelDisplayName({ name: 'models/a', displayName: '  ', externalModelName: 'ext-model' })).toBe(
+      'ext-model',
+    );
+    expect(fallbackModelDisplayName({ name: 'models/short-id' })).toBe('short-id');
   });
 });
