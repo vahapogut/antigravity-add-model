@@ -152,6 +152,9 @@ export function validateCustomModel(model: unknown): ValidationResult {
       return { valid: false, error: `Invalid ${field}` };
     }
   }
+  if (m.effortGroup !== undefined && (typeof m.effortGroup !== 'string' || !m.effortGroup.trim() || m.effortGroup.length > 80)) {
+    return { valid: false, error: 'effortGroup must be a non-empty string up to 80 characters' };
+  }
   for (const field of ['contextWindow', 'maxOutputTokens', 'thinkingBudget', 'timeout', 'idleTimeout', 'retryBudgetMs', 'maxRetries']) {
     const value = m[field];
     const minimum = field === 'thinkingBudget' || field === 'maxRetries' ? 0 : 1;

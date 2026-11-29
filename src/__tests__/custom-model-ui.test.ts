@@ -459,6 +459,23 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.input('agy-thinking-budget').value).toBe('8192');
   });
 
+  it('saves an explicit effort group only when filled and clears it when emptied', async () => {
+    const f = await fixture(undefined, [{ ...model, reasoningEffort: 'low' }]);
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.input('agy-effort-group').value).toBe('');
+    await f.click('Save model');
+    expect(f.getModels()[0].effortGroup).toBeUndefined();
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    f.input('agy-effort-group', '  GPT X  ');
+    await f.click('Save model');
+    expect(f.getModels()[0]).toMatchObject({ reasoningEffort: 'low', effortGroup: 'GPT X' });
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.input('agy-effort-group').value).toBe('GPT X');
+    f.input('agy-effort-group', '');
+    await f.click('Save model');
+    expect(f.getModels()[0].effortGroup).toBeUndefined();
+  });
+
   it('round-trips the optional native compaction threshold without changing model limits or effort', async () => {
     const f = await fixture(undefined, [{
       ...model, contextWindow: 85000, maxOutputTokens: 8192,

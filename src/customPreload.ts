@@ -1536,6 +1536,12 @@ window.addEventListener('DOMContentLoaded', () => {
         ]),
         String(existing?.reasoningEffort || ''),
       );
+      const effortGroupField = field(
+        advancedGrid,
+        'Effort group (optional)',
+        'agy-effort-group',
+        String(existing?.effortGroup || ''),
+      );
       const thinking = field(
         advancedGrid,
         'Thinking budget (tokens)',
@@ -1797,6 +1803,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
               : undefined,
           reasoningEffort: effort.value || undefined,
+          effortGroup: effortGroupField.value.trim() || undefined,
           compactionReasoningEffort: compactionEffort.value || undefined,
           compactionThresholdPercent,
           thinkingBudget: readNumber(thinking, 'Thinking budget'),
