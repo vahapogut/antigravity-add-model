@@ -515,6 +515,9 @@ describe('custom model settings in the preserved vendor preload', () => {
       '<nav><button><span>Models &amp; Usage</span></button></nav><main class="overflow-y-auto"><div id="settings"><div><span>Models &amp; Usage</span><button aria-label="Refresh quota"></button></div></div></main>',
     );
     expect(f.document.querySelector('#settings > #agy-custom-models-section')).toBeTruthy();
+    expect(f.document.getElementById('agy-custom-models-section')?.textContent).toContain(
+      'fully quit Antigravity and reopen it. Use its tray menu if it stays open in the background.',
+    );
     expect(f.document.querySelector('nav #agy-custom-models-section')).toBeNull();
     expect((f.dom.window as unknown as { nativeStorage: unknown }).nativeStorage).toBe(f.vendorStorage);
     expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);

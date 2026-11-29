@@ -2374,7 +2374,13 @@ window.addEventListener('DOMContentLoaded', () => {
     status.id = 'agy-main-status';
     section.prepend(
       header,
-      element('p', 'agy-muted', 'Provider connections, local models and remote gateways.'),
+      element(
+        'p',
+        'agy-muted',
+        window.location.pathname === '/_addon/'
+          ? 'Provider connections, local models and remote gateways.'
+          : 'If a saved, enabled model is missing from the chat picker, fully quit Antigravity and reopen it. Use its tray menu if it stays open in the background.',
+      ),
       actions,
     );
     section.append(status, fleet, content);

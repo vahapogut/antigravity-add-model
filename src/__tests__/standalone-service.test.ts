@@ -119,10 +119,12 @@ describe('owned Node proxy and management HTTP', () => {
       expect(dom.window.location.hash).toBe('');
       expect(dom.window.sessionStorage.getItem('antigravity-addon-token')).toBe(token);
       expect(dom.window.document.body.textContent).toContain('Add model');
+      expect(dom.window.document.getElementById('agy-custom-models-section')?.textContent).not.toContain(
+        'fully quit Antigravity',
+      );
       const add = Array.from(dom.window.document.querySelectorAll('button')).find(button => button.textContent === 'Add model')!;
       add.click();
-      await vi.waitFor(() => expect(dom.window.document.querySelector('#agy-modal-overlay')).not.toBeNull());
-      expect(dom.window.document.body.textContent).toContain('Provider');
+      await vi.waitFor(() => expect(dom.window.document.querySelector('#agy-modal-overlay #agy-provider')).not.toBeNull());
     } finally {
       dom.window.dispatchEvent(new dom.window.Event('pagehide'));
       dom.window.close();

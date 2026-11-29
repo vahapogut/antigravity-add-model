@@ -46,6 +46,10 @@ Search the returned catalog by model name or ID. **Select filtered** selects the
 current matches; selections remain checked when you change the search. **Add
 selected** saves all checked models, including selections outside the current filter.
 
+The standalone app can keep the previous model list after a model is saved or
+enabled. If the chat picker is stale, fully quit Antigravity using its tray menu
+if it is running in the background, then reopen it to refresh the list.
+
 When available, discovery imports each model's context/output limits and image
 and reasoning metadata. Explicit values in **Advanced settings** take priority.
 An output limit at least as large as the context is reduced to leave input room.

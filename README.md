@@ -312,7 +312,7 @@ Close the app before repair or restore. Use the Windows endpoint option when app
 | Installer reports `NOT_SUPPORTED` or `UNSUPPORTED_RUNTIME` | Confirm you have the standalone app and check the [supported layouts](docs/compatibility.md). |
 | Black screen after an app update | Follow [startup recovery](docs/compatibility.md#black-screen-after-an-update); avoid restoring an arbitrary older archive. |
 | Windows installer keeps asking to close Antigravity | Follow [update preparation](docs/compatibility.md#windows-installer-asks-to-close-antigravity); collect the exact installer error if it persists. |
-| A model is missing | Check that it is enabled, saved, and using the correct provider model ID. |
+| A saved, enabled model is missing from the standalone chat picker | Fully quit Antigravity, including its tray icon if present, then reopen it. Closing the window can leave the previous model list cached. |
 | Windows standalone 2.0.6: models missing from the native picker | Check the actual Language Server request path and the fixed-port endpoint patch; see the [verified Windows case](docs/verification-windows-native-picker.md). |
 | Provider returns 401, 403, or 404 | Check credentials, account access/location, API URL, and model availability. |
 | Port 50999 is occupied | A binary-patched Windows install needs that fixed port; ordinary unpatched operation can choose another port. |
