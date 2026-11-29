@@ -1467,13 +1467,15 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           if (typeof reqJson.conversationId === 'string') actualGeminiBody.conversationId = reqJson.conversationId;
           if (!actualGeminiBody.labels && reqJson.labels && typeof reqJson.labels === 'object')
             actualGeminiBody.labels = reqJson.labels as Record<string, unknown>;
+          const requestedCustomModel = matchCustomModel(customModels, modelName, modelId);
           const prepared = subagentRouting.prepareRequest(
             actualGeminiBody,
             (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
+            requestedCustomModel?.name,
           );
           const matchedCustomModel = prepared.modelName
             ? resolveConfiguredSubagentModel(customModels, prepared.modelName)
-            : matchCustomModel(customModels, modelName, modelId);
+            : requestedCustomModel;
           if (matchedCustomModel) {
             log.info(
               `[Proxy] Intercepting Cloud Code generation for custom model: ${modelName} => ${matchedCustomModel.displayName}`,
@@ -1542,13 +1544,15 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
       const customModels = loadCustomModels();
       try {
         const geminiBody = JSON.parse(bodyStr) as GeminiRequestBody;
+        const requestedCustomModel = matchCustomModel(customModels, matchedModelName);
         const prepared = subagentRouting.prepareRequest(
           geminiBody,
           (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
+          requestedCustomModel?.name,
         );
         const matchedCustomModel = prepared.modelName
           ? resolveConfiguredSubagentModel(customModels, prepared.modelName)
-          : matchCustomModel(customModels, matchedModelName);
+          : requestedCustomModel;
         if (matchedCustomModel) {
           resolveFileData(
             prepared.body as GeminiRequestBody,
