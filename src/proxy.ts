@@ -29,6 +29,8 @@ export interface CustomModel {
   apiFormat?: import('./providers').ApiFormat;
   fallbackModels?: string[];
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+  /** Opt-in: models sharing this name get one native effort submenu. Does not change model IDs. */
+  effortGroup?: string;
   compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   compactionThresholdPercent?: number;
   thinkingBudget?: number;
@@ -139,6 +141,7 @@ import {
   fallbackModelDisplayName,
   localModelSlug,
   mergeCloudCodeCatalog,
+  resolveEffortGroup,
 } from './proxy/modelCatalog';
 import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
 
@@ -260,11 +263,14 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
         const nativeCap = nativeCatalogCapabilities(model);
         const modelExperiments = nativeModelExperiments(model);
         const capabilities = getAdvertisedModelCapabilities(model);
+        const group = resolveEffortGroup(model);
         return {
           slug,
+          group,
           mapEntry: {
             displayName: labels.get(model.name),
             ...capabilities,
+            ...(group ? { thinkingLevel: group.thinkingLevel } : {}),
             recommended: true,
             maxTokens: nativeCap.maxTokens,
             maxOutputTokens: cap.maxOutputTokens,

@@ -11,6 +11,45 @@ const slugPart = (value: string) =>
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .toLowerCase();
+/** Opt-in native effort submenu. Models without `effortGroup` keep their stable catalog IDs. */
+export interface EffortGroupIdentity extends CatalogIdentity {
+  effortGroup?: string;
+  reasoningEffort?: string;
+}
+
+export interface EffortGroupLevel {
+  groupSlug: string;
+  groupDisplayName: string;
+  suffix: string;
+  thinkingDisplayName: string;
+  thinkingLevel: number;
+  order: number;
+}
+
+const EFFORT_LEVELS: Record<string, { thinkingDisplayName: string; thinkingLevel: number; order: number }> = {
+  minimal: { thinkingDisplayName: 'Minimal', thinkingLevel: 1, order: 0 },
+  low: { thinkingDisplayName: 'Low', thinkingLevel: 1, order: 1 },
+  medium: { thinkingDisplayName: 'Medium', thinkingLevel: 2, order: 2 },
+  high: { thinkingDisplayName: 'High', thinkingLevel: 3, order: 3 },
+  xhigh: { thinkingDisplayName: 'Extra High', thinkingLevel: 4, order: 4 },
+};
+
+/** Explicit group from the saved model config; never inferred from display names. */
+export function resolveEffortGroup(model: EffortGroupIdentity): EffortGroupLevel | undefined {
+  const group = typeof model.effortGroup === 'string' ? model.effortGroup.trim() : '';
+  const effort = typeof model.reasoningEffort === 'string' ? model.reasoningEffort : '';
+  const meta = EFFORT_LEVELS[effort];
+  if (!group || !meta) return undefined;
+  const groupHash = createHash('sha256').update(group).digest('hex').slice(0, 8);
+  return {
+    groupSlug: `custom-group-${slugPart(group)}-${groupHash}`,
+    groupDisplayName: group,
+    suffix: effort,
+    thinkingDisplayName: meta.thinkingDisplayName,
+    thinkingLevel: meta.thinkingLevel,
+    order: meta.order,
+  };
+}
 export function legacyModelSlug(model: CatalogIdentity): string {
   return 'custom-' + slugPart(model.externalModelName || model.name);
 }
@@ -76,6 +115,7 @@ export interface CatalogEntry {
   slug: string;
   mapEntry: Record<string, unknown>;
   listEntry: Record<string, unknown>;
+  group?: EffortGroupLevel;
 }
 
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
@@ -123,5 +163,30 @@ export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]
   });
   if (!attached)
     (result.agentModelSorts as unknown[]).push({ displayName: 'Custom models', groups: [{ modelIds: ids }] });
+  const groupedEntries = new Map<string, { displayName: string; levels: EffortGroupLevel[] }>();
+  for (const entry of entries) {
+    if (!entry.group) continue;
+    const existing = groupedEntries.get(entry.group.groupSlug) || { displayName: entry.group.groupDisplayName, levels: [] };
+    existing.levels.push(entry.group);
+    groupedEntries.set(entry.group.groupSlug, existing);
+  }
+  if (groupedEntries.size > 0) {
+    const existingGrouped =
+      result.groupedModels && typeof result.groupedModels === 'object' && !Array.isArray(result.groupedModels)
+        ? (result.groupedModels as Record<string, unknown>)
+        : {};
+    const customGrouped: Record<string, unknown> = {};
+    for (const [groupSlug, info] of groupedEntries) {
+      const sorted = [...info.levels].sort((a, b) => a.order - b.order);
+      customGrouped[groupSlug] = {
+        displayName: info.displayName,
+        supportedThinkingLevels: sorted.map((lvl) => ({
+          thinkingSuffix: lvl.suffix,
+          thinkingDisplayName: lvl.thinkingDisplayName,
+        })),
+      };
+    }
+    result.groupedModels = { ...existingGrouped, ...customGrouped };
+  }
   return result;
 }
