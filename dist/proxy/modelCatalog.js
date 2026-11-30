@@ -6,6 +6,7 @@ exports.catalogModelSlug = catalogModelSlug;
 exports.matchesModelSlug = matchesModelSlug;
 exports.fallbackModelDisplayName = fallbackModelDisplayName;
 exports.catalogDisplayNames = catalogDisplayNames;
+exports.mergeOrchestratorModelRoles = mergeOrchestratorModelRoles;
 exports.mergeCloudCodeCatalog = mergeCloudCodeCatalog;
 const node_crypto_1 = require("node:crypto");
 const slugPart = (value) => value
@@ -74,6 +75,80 @@ function catalogDisplayNames(models, upstream = {}) {
         labels.set(model.name, label);
     }
     return labels;
+}
+/**
+ * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
+ * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
+ */
+function mergeOrchestratorModelRoles(upstream, roles) {
+    if (!roles.orchestrators.length && !roles.executors.length)
+        return { changed: false, payload: upstream };
+    if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
+        return { changed: false, payload: upstream };
+    }
+    const root = upstream;
+    if (!Array.isArray(root.flags))
+        return { changed: false, payload: upstream };
+    const flagIndex = root.flags.findIndex((entry) => Boolean(entry) &&
+        typeof entry === 'object' &&
+        !Array.isArray(entry) &&
+        entry.name === 'orchestrator-model-roles');
+    if (flagIndex < 0)
+        return { changed: false, payload: upstream };
+    const flag = root.flags[flagIndex];
+    const valueKey = typeof flag.stringValue === 'string'
+        ? 'stringValue'
+        : typeof flag.string_value === 'string'
+            ? 'string_value'
+            : null;
+    if (!valueKey)
+        return { changed: false, payload: upstream };
+    let decoded;
+    try {
+        decoded = JSON.parse(flag[valueKey]);
+    }
+    catch {
+        return { changed: false, payload: upstream };
+    }
+    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+        return { changed: false, payload: upstream };
+    }
+    const roleMap = decoded;
+    if (!Array.isArray(roleMap.orchestrators) || !Array.isArray(roleMap.executors)) {
+        return { changed: false, payload: upstream };
+    }
+    const appendUnique = (existing, additions) => {
+        const seen = new Set(existing);
+        const next = [...existing];
+        let added = false;
+        for (const id of additions) {
+            if (!id || seen.has(id))
+                continue;
+            seen.add(id);
+            next.push(id);
+            added = true;
+        }
+        return { next, added };
+    };
+    const orchestrators = appendUnique(roleMap.orchestrators, roles.orchestrators);
+    const executors = appendUnique(roleMap.executors, roles.executors);
+    if (!orchestrators.added && !executors.added)
+        return { changed: false, payload: upstream };
+    const updatedFlag = {
+        ...flag,
+        [valueKey]: JSON.stringify({
+            ...roleMap,
+            orchestrators: orchestrators.next,
+            executors: executors.next,
+        }),
+    };
+    return {
+        changed: true,
+        payload: {
+            ...root,
+            flags: root.flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
+        },
+    };
 }
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
 function mergeCloudCodeCatalog(upstream, entries) {

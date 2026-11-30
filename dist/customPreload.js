@@ -1259,6 +1259,22 @@ window.addEventListener('DOMContentLoaded', () => {
                 ['true', 'Enabled'],
                 ['false', 'Disabled'],
             ], String(existing?.enabled !== false));
+            const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+            const initialHasOrch = initialNativeRoles.includes('orchestrator');
+            const initialHasExec = initialNativeRoles.includes('executor');
+            const nativeRoles = selectField(advancedGrid, 'Orchestrator / Executor dropdowns', 'agy-native-roles', [
+                ['', 'Off (default)'],
+                ['orchestrator', 'Orchestrator only'],
+                ['executor', 'Executor only'],
+                ['orchestrator,executor', 'Orchestrator and Executor'],
+            ], initialHasOrch && initialHasExec
+                ? 'orchestrator,executor'
+                : initialHasOrch
+                    ? 'orchestrator'
+                    : initialHasExec
+                        ? 'executor'
+                        : '');
+            advancedGrid.append(element('p', 'agy-muted', 'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.'));
             advanced.append(advancedGrid);
             const fallbacks = field(advanced, 'Fallback model configuration names (comma separated)', 'agy-fallback-models', Array.isArray(existing?.fallbackModels) ? existing.fallbackModels.join(', ') : '');
             const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);
@@ -1358,6 +1374,9 @@ window.addEventListener('DOMContentLoaded', () => {
                     displayName: title || id.trim(),
                     description: description.value.trim(),
                     enabled: enabled.value === 'true',
+                    nativeRoles: nativeRoles.value
+                        ? nativeRoles.value.split(',')
+                        : undefined,
                     apiFormat: apiFormat.value,
                     googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
                     googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,

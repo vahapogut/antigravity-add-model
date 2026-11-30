@@ -2,6 +2,21 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Orchestrator and Executor dropdowns (opt-in)
+
+- A saved model can opt into Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns with `nativeRoles` (`orchestrator`, `executor` or both), set under **Advanced settings** or in JSON. It is off by default (#75, #80).
+- With at least one opted-in model, the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. Without an opted-in model the request is forwarded untouched and no identities are allocated.
+- Accounts that Google routes to AICode read experiment flags elsewhere, so the dropdowns do not list custom models there. The dropdowns have not yet been checked live on a Cloud Code-routed account.
+
+### Unreleased — Max reasoning effort
+
+- The model dialog's **Reasoning effort** offered `max`, but saving it failed validation. `max` is accepted now and sent as `reasoning_effort` to OpenAI-compatible providers. The compaction effort still stops at `xhigh` (#82).
+
+### Unreleased — IDE 2.9.0
+
+- `ide:check` and `ide:apply` recognize Antigravity IDE 2.9.0 (Linux build, commit `0218207…`). The hub still reads `CLOUD_CODE_URL` and the extension layout is unchanged, but the launcher's environment literal gained `AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV` and the vscode namespace alias is `l`, so the injection anchor is now selected from a layout table instead of one fixed string. A 2.9.0 build whose launcher does not match the inspected shape is still refused without changing files.
+- Verified with read-only preflight, apply, restore and the resulting hub environment on that Linux build. Live use then confirmed the native picker, model selection and a streamed chat reply.
+
 ### Unreleased — Duplicate model names and inherited subagent models
 
 - A model name that appears more than once in `custom_models.json` no longer gets a second native picker identity. Only the first entry is active, and the model list says so for the others. A blank display name falls back to the provider model ID, then to the short model name (#76).

@@ -118,6 +118,7 @@ are supported in configuration but do not have a separate editor control.
 | `apiUrl`, `externalModelName` | HTTP(S) endpoint and exact upstream model ID. Do not embed credentials in URLs. |
 | `apiKey` | Provider key; empty for a local endpoint without authentication. Saved values are masked. |
 | `enabled` | Defaults to enabled; disabled models stay saved but leave the custom picker and fallback chain. |
+| `nativeRoles` | Optional array of `orchestrator` and/or `executor` (off by default). Opts an enabled model into the native Orchestrator and/or Executor dropdowns on CCPA-routed accounts. See [Orchestrator and Executor dropdowns](#orchestrator-and-executor-dropdowns). |
 | `reasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`; sent for the OpenAI format when configured. Model support varies. |
 | `compactionReasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh` for recognized IDE continuation summaries only. Omit to keep normal model settings. See [compaction effort](#compaction-effort). |
 | `compactionThresholdPercent` | Optional integer `10`–`90` for the native IDE checkpoint threshold. Requires an explicit, accurate `contextWindow`; blank inherits IDE behavior. See [compaction threshold](#compaction-threshold). |
@@ -148,6 +149,22 @@ for worked examples, retry timing and the separate MCP delegation behavior.
 Old DeepSeek, Kimi, Fireworks, LM Studio, and llama.cpp entries without
 `apiFormat` retain their historical Anthropic format. Select the intended format
 explicitly when migrating a configuration.
+
+## Orchestrator and Executor dropdowns
+
+Custom models are off by default for Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns. To opt an enabled model in, select the desired role under **Advanced settings → Orchestrator / Executor dropdowns**, or set `nativeRoles` in JSON import:
+
+```json
+{
+  "nativeRoles": ["orchestrator", "executor"]
+}
+```
+
+When at least one enabled model opts in, the local proxy intercepts `/v1internal:listExperiments` on the existing Cloud Code boundary (using the same account route as `/v1internal:fetchAvailableModels`) and appends only the opted-in models' catalog IDs to the `orchestrator-model-roles` experiment flag without modifying any other flag, ordering, or account routing. When no enabled model opts in, `/v1internal:listExperiments` is forwarded unchanged.
+
+**AICode-routed accounts:** Accounts that Google routes to AICode fetch experiment flags directly from `aicode.googleapis.com` rather than the Cloud Code endpoint, so the native Orchestrator and Executor dropdowns will not list custom models on those accounts.
+
+Status: on standalone 2.36.0 with an AICode-routed account, saving `nativeRoles` and the proxy intercepting `listExperiments` were confirmed. That the dropdowns list the model and route a turn to it on a Cloud Code-routed account has not been checked live yet; please report the result.
 
 ## Compaction threshold
 

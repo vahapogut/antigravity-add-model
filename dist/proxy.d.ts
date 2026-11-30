@@ -18,9 +18,10 @@ export interface CustomModel {
     timeout?: number;
     maxRetries?: number;
     enabled?: boolean;
+    nativeRoles?: import('./proxy/modelCatalog').NativeModelRole[];
     apiFormat?: import('./providers').ApiFormat;
     fallbackModels?: string[];
-    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
     compactionThresholdPercent?: number;
     thinkingBudget?: number;

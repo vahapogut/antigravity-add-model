@@ -243,6 +243,54 @@ describe('verified IDE endpoint adapter', () => {
     expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
     expect(fs.readFileSync(launcher)).toEqual(originalLauncher);
   });
+  // PR #81: IDE 2.9.0 keeps the hub contract but rebuilds the launcher environment literal.
+  function hub290Fixture() {
+    const f = { ...hubEndpointFixture(), platform: 'linux' };
+    const product = path.join(f.app, 'product.json');
+    put(
+      product,
+      fs
+        .readFileSync(product, 'utf8')
+        .replace('9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '021820754b38bd33967f549fa46e3962c493e320')
+        .replace('"ideVersion":"2.6.0"', '"ideVersion":"2.9.0"'),
+    );
+    const launcher = path.join(f.app, 'extensions/agy/vscode/extension.js');
+    fs.writeFileSync(
+      launcher,
+      fs
+        .readFileSync(launcher, 'utf8')
+        .replace(
+          'AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};',
+          'AGY_ENABLE_HUB:"1",AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:l.env.uriScheme||"vscode"};',
+        ),
+    );
+    return { f, launcher };
+  }
+  it('recognizes IDE 2.9.0 and injects the hook with its own namespace alias, then restores the original', () => {
+    const { f, launcher } = hub290Fixture();
+    const original = fs.readFileSync(launcher);
+    expect(inspectIde(f)).toMatchObject({ declaredBy: 'core:antigravity-ide-2.6.0', ideVersion: '2.9.0' });
+    expect(configureIde({ ...f, action: 'apply' })).toMatchObject({ applied: true, launcherPatched: true });
+    const patched = fs.readFileSync(launcher, 'utf8');
+    expect(patched.match(/var agyCloudCodeUrl=l\.workspace/g)).toHaveLength(1);
+    expect(patched).not.toContain('n.workspace');
+    // Applying again changes nothing; restoring returns the exact original bytes.
+    expect(configureIde({ ...f, action: 'apply' })).toMatchObject({ applied: true });
+    expect(fs.readFileSync(launcher, 'utf8')).toBe(patched);
+    expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
+    expect(fs.readFileSync(launcher)).toEqual(original);
+  });
+  it('refuses a launcher that matches both the 2.6.0 and the 2.9.0 environment layouts', () => {
+    const { f, launcher } = hub290Fixture();
+    fs.appendFileSync(launcher, ',AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};');
+    expect(() => configureIde({ ...f, action: 'apply' })).toThrow('UNSUPPORTED_IDE');
+    expect(fs.readFileSync(f.settings, 'utf8')).toBe('{}\n');
+  });
+  it('refuses the 2.9.0 commit when its launcher has neither known layout', () => {
+    const { f, launcher } = hub290Fixture();
+    fs.writeFileSync(launcher, fs.readFileSync(launcher, 'utf8').replace('ANTIGRAVITY_AUTH_SUCCESS_APP:l.env', 'ANTIGRAVITY_AUTH_SUCCESS_APP:m.env'));
+    expect(() => configureIde({ ...f, action: 'apply' })).toThrow('UNSUPPORTED_IDE');
+  });
   it('refuses a release commit reported with a different IDE version', () => {
     const f = hubEndpointFixture();
     const product = path.join(f.app, 'product.json');

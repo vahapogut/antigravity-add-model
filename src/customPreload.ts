@@ -11,6 +11,7 @@ interface CustomModelEntry {
   externalModelName: string;
   apiFormat?: string;
   enabled?: boolean;
+  nativeRoles?: ('orchestrator' | 'executor')[];
   allowUnauthorized?: boolean;
   encrypted?: boolean;
   [key: string]: unknown;
@@ -1646,6 +1647,34 @@ window.addEventListener('DOMContentLoaded', () => {
         ],
         String(existing?.enabled !== false),
       );
+      const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+      const initialHasOrch = initialNativeRoles.includes('orchestrator');
+      const initialHasExec = initialNativeRoles.includes('executor');
+      const nativeRoles = selectField(
+        advancedGrid,
+        'Orchestrator / Executor dropdowns',
+        'agy-native-roles',
+        [
+          ['', 'Off (default)'],
+          ['orchestrator', 'Orchestrator only'],
+          ['executor', 'Executor only'],
+          ['orchestrator,executor', 'Orchestrator and Executor'],
+        ],
+        initialHasOrch && initialHasExec
+          ? 'orchestrator,executor'
+          : initialHasOrch
+            ? 'orchestrator'
+            : initialHasExec
+              ? 'executor'
+              : '',
+      );
+      advancedGrid.append(
+        element(
+          'p',
+          'agy-muted',
+          'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.',
+        ),
+      );
       advanced.append(advancedGrid);
       const fallbacks = field(
         advanced,
@@ -1782,6 +1811,9 @@ window.addEventListener('DOMContentLoaded', () => {
           displayName: title || id.trim(),
           description: description.value.trim(),
           enabled: enabled.value === 'true',
+          nativeRoles: nativeRoles.value
+            ? (nativeRoles.value.split(',') as ('orchestrator' | 'executor')[])
+            : undefined,
           apiFormat: apiFormat.value,
           googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
           googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,

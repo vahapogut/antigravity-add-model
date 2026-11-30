@@ -148,7 +148,13 @@ export function validateCustomModel(model: unknown): ValidationResult {
     if (m[field] !== undefined && typeof m[field] !== 'boolean') return { valid: false, error: `${field} must be a boolean` };
   }
   for (const field of ['reasoningEffort', 'compactionReasoningEffort']) {
-    if (m[field] !== undefined && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(m[field] as string)) {
+    // 'max' is a valid provider effort (e.g. Meta Muse) for normal requests.
+    // Compaction stays restricted: its token-budget map has no entry for 'max'.
+    const allowed =
+      field === 'reasoningEffort'
+        ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+        : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+    if (m[field] !== undefined && !allowed.includes(m[field] as string)) {
       return { valid: false, error: `Invalid ${field}` };
     }
   }
@@ -184,6 +190,16 @@ export function validateCustomModel(model: unknown): ValidationResult {
   }
   if (m.fallbackModels !== undefined && (!Array.isArray(m.fallbackModels) || m.fallbackModels.length > 20 || m.fallbackModels.some((value) => typeof value !== 'string' || !value.trim()))) {
     return { valid: false, error: 'fallbackModels must contain up to 20 saved model names' };
+  }
+  if (m.nativeRoles !== undefined) {
+    if (
+      !Array.isArray(m.nativeRoles) ||
+      m.nativeRoles.length > 2 ||
+      m.nativeRoles.some((value) => value !== 'orchestrator' && value !== 'executor') ||
+      new Set(m.nativeRoles).size !== m.nativeRoles.length
+    ) {
+      return { valid: false, error: 'nativeRoles must contain unique values from orchestrator and executor' };
+    }
   }
   if (m.circuitBreaker !== undefined) {
     if (!m.circuitBreaker || typeof m.circuitBreaker !== 'object' || Array.isArray(m.circuitBreaker)) return { valid: false, error: 'circuitBreaker must be an object' };
