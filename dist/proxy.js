@@ -494,6 +494,11 @@ function forwardCloudCodeCatalog(req, res, body, targetUrl) {
 }
 function optedInOrchestratorRoleIds() {
     const models = loadCustomModels();
+    // The language server polls listExperiments; without an opted-in model, skip the identity
+    // allocation (a file lock and a write) and forward the response untouched.
+    if (!models.some((model) => Array.isArray(model.nativeRoles) && model.nativeRoles.length > 0)) {
+        return { orchestrators: [], executors: [] };
+    }
     const identities = modelIdentities(models);
     const orchestrators = [];
     const executors = [];
