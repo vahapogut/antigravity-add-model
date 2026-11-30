@@ -20,7 +20,7 @@ export interface CustomModel {
     enabled?: boolean;
     apiFormat?: import('./providers').ApiFormat;
     fallbackModels?: string[];
-    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
     compactionThresholdPercent?: number;
     thinkingBudget?: number;
