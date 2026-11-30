@@ -143,7 +143,7 @@ async function proxyFixture(
   });
   proxies.push(module.exports);
   const port = await module.exports.startProxy({ dataDirectory: directory, ideCloudCodeRouting });
-  return { url: `http://127.0.0.1:${port}`, forwarded, log };
+  return { url: `http://127.0.0.1:${port}`, forwarded, log, directory };
 }
 
 function post(url: string, body = '{}') {
@@ -368,6 +368,23 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     const result = await post(`${proxy.url}/v1internal:listExperiments`);
     expect(result.status).toBe(200);
     expect(result.body.toString('utf8')).toBe(rawUpstream);
+  });
+
+  // The language server polls listExperiments. Without an opted-in model the proxy must not
+  // allocate native identities (a file lock and a write) on every poll.
+  it('does not allocate model identities for listExperiments when no enabled model opts in', async () => {
+    const upstream = await serve((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ flags: [] }));
+      });
+    });
+    const proxy = await proxyFixture(upstream, [makeModel('models/ordinary', 'ordinary-model')]);
+    for (let poll = 0; poll < 3; poll++) {
+      expect((await post(`${proxy.url}/v1internal:listExperiments`)).status).toBe(200);
+    }
+    expect(fs.readdirSync(proxy.directory).filter((name) => name.startsWith('custom_model_identities'))).toEqual([]);
   });
 
   it('appends exact catalog IDs for opted-in roles only on the same cloudCodeRouting route', async () => {
