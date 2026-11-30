@@ -145,7 +145,12 @@ function validateCustomModel(model) {
             return { valid: false, error: `${field} must be a boolean` };
     }
     for (const field of ['reasoningEffort', 'compactionReasoningEffort']) {
-        if (m[field] !== undefined && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(m[field])) {
+        // 'max' is a valid provider effort (e.g. Meta Muse) for normal requests.
+        // Compaction stays restricted: its token-budget map has no entry for 'max'.
+        const allowed = field === 'reasoningEffort'
+            ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+            : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+        if (m[field] !== undefined && !allowed.includes(m[field])) {
             return { valid: false, error: `Invalid ${field}` };
         }
     }
