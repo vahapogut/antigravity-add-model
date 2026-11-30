@@ -28,10 +28,27 @@ const HUB_ENDPOINT_RELEASES = new Map([
   ['895a06674a2fc1c62bc9d2219cd28c254fb80ed7', '2.6.0'],
   // macOS build reported in #59 with the 2.6.0 extension layout; the launcher checks below still decide.
   ['71bedb45923debaf49871bdcb7c7d3a47918e247', '2.7.0'],
+  // Linux build of 2.9.0, which keeps the hub contract but rewrites the launcher environment literal.
+  ['021820754b38bd33967f549fa46e3962c493e320', '2.9.0'],
 ]);
 const HUB_ENV_ANCHOR = 'AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};';
 const HUB_CLOUD_CODE_MARKER = 'agyCloudCodeUrl';
 const HUB_ENV_INJECTION = 'if(!c.CLOUD_CODE_URL){var agyCloudCodeUrl=n.workspace.getConfiguration().get("jetski.cloudCodeUrl");if(typeof agyCloudCodeUrl==="string"&&/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(agyCloudCodeUrl))c.CLOUD_CODE_URL=agyCloudCodeUrl}';
+// IDE 2.9.0 rebuilds the hub environment literal: it inserts
+// AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV before ANTIGRAVITY_VSCODE_HOST and
+// minifies the vscode namespace alias to `l`. A layout is used only when its
+// anchor occurs exactly once in the launcher.
+const HUB_ENV_ANCHOR_290 = 'ANTIGRAVITY_AUTH_SUCCESS_APP:l.env.uriScheme||"vscode"};';
+const HUB_ENV_INJECTION_290 = 'if(!c.CLOUD_CODE_URL){var agyCloudCodeUrl=l.workspace.getConfiguration().get("jetski.cloudCodeUrl");if(typeof agyCloudCodeUrl==="string"&&/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(agyCloudCodeUrl))c.CLOUD_CODE_URL=agyCloudCodeUrl}';
+const HUB_LAYOUTS = [
+  { anchor: HUB_ENV_ANCHOR, injection: HUB_ENV_INJECTION },
+  { anchor: HUB_ENV_ANCHOR_290, injection: HUB_ENV_INJECTION_290 },
+];
+/** Return the one hub environment layout whose anchor occurs exactly once, else null. */
+function hubLayout(text) {
+  const matches = HUB_LAYOUTS.filter(layout => text.split(layout.anchor).length === 2);
+  return matches.length === 1 ? matches[0] : null;
+}
 // Earlier releases injected AGY_LLM_GATEWAY_URL. That puts the hub in LLM-gateway
 // mode, whose model list replaces the native Google models (#46). Apply upgrades
 // it from the saved original launcher.
@@ -222,16 +239,16 @@ function hubEndpointSupport(app, pkg, product) {
     launcherText.includes('"--app_data_dir=antigravity"') &&
     launcherText.includes('`--csrf_token=${this.csrfToken}`') &&
     launcherText.includes('AGY_ENABLE_HUB:"1"') &&
-    launcherText.includes(HUB_ENV_ANCHOR);
+    hubLayout(launcherText) !== null;
 }
-function hubInjection(original, injection) {
-  return Buffer.from(original.toString('utf8').replace(HUB_ENV_ANCHOR, HUB_ENV_ANCHOR + injection));
+function hubInjection(original, layout) {
+  return Buffer.from(original.toString('utf8').replace(layout.anchor, layout.anchor + layout.injection));
 }
 function hubLauncherBackup(names) {
   const backup = readBounded(path.join(names.directory, 'launcher.original.js'));
   const text = backup?.toString('utf8');
-  if (!backup || text.split(HUB_ENV_ANCHOR).length !== 2 || text.includes(HUB_CLOUD_CODE_MARKER) || text.includes(LEGACY_HUB_GATEWAY_MARKER)) {
-    fail('BACKUP_INVALID', 'IDE 2.6.0 launcher backup is missing or changed.');
+  if (!backup || !hubLayout(text) || text.includes(HUB_CLOUD_CODE_MARKER) || text.includes(LEGACY_HUB_GATEWAY_MARKER)) {
+    fail('BACKUP_INVALID', 'IDE hub launcher backup is missing or changed.');
   }
   return backup;
 }
@@ -239,29 +256,32 @@ function syncHubLauncher(info, names) {
   if (info.declaredBy !== 'core:antigravity-ide-2.6.0') return {};
   const filename = hubLauncherPath(info.app);
   const current = readBounded(filename);
-  if (!current) fail('UNSUPPORTED_IDE', 'IDE 2.6.0 language-server launcher was not found.');
+  if (!current) fail('UNSUPPORTED_IDE', 'The IDE language-server launcher was not found.');
   const source = current.toString('utf8');
   const backupName = path.join(names.directory, 'launcher.original.js');
   if (source.includes(HUB_CLOUD_CODE_MARKER)) {
     const backup = hubLauncherBackup(names);
-    if (!current.equals(hubInjection(backup, HUB_ENV_INJECTION))) {
-      fail('LAUNCHER_CHANGED', 'The IDE 2.6.0 launcher or its saved original was changed after patching. Repair or reinstall the IDE, then apply again.');
+    const layout = hubLayout(backup.toString('utf8'));
+    if (!layout || !current.equals(hubInjection(backup, layout))) {
+      fail('LAUNCHER_CHANGED', 'The IDE launcher or its saved original was changed after patching. Repair or reinstall the IDE, then apply again.');
     }
     return { launcher: { path: filename, originalHash: hash(backup), patchedHash: hash(current) }, launcherChanged: false };
   }
   if (source.includes(LEGACY_HUB_GATEWAY_MARKER)) {
     const backup = hubLauncherBackup(names);
-    if (!current.equals(hubInjection(backup, LEGACY_HUB_ENV_INJECTION))) {
-      fail('LAUNCHER_CHANGED', 'The IDE 2.6.0 launcher was edited after the earlier patch. Restore or reinstall the IDE, then apply again.');
+    const layout = hubLayout(backup.toString('utf8'));
+    if (!layout || !current.equals(hubInjection(backup, { anchor: layout.anchor, injection: LEGACY_HUB_ENV_INJECTION }))) {
+      fail('LAUNCHER_CHANGED', 'The IDE launcher was edited after the earlier patch. Restore or reinstall the IDE, then apply again.');
     }
-    const patched = hubInjection(backup, HUB_ENV_INJECTION);
+    const patched = hubInjection(backup, layout);
     atomic(filename, patched);
     return { launcher: { path: filename, originalHash: hash(backup), patchedHash: hash(patched) }, launcherChanged: true };
   }
-  if (!source.includes(HUB_ENV_ANCHOR) || source.split(HUB_ENV_ANCHOR).length !== 2) {
-    fail('UNSUPPORTED_IDE', 'IDE 2.6.0 launcher does not contain the verified hub environment hook.');
+  const layout = hubLayout(source);
+  if (!layout) {
+    fail('UNSUPPORTED_IDE', 'This IDE launcher does not contain a verified hub environment hook.');
   }
-  const patched = hubInjection(current, HUB_ENV_INJECTION);
+  const patched = hubInjection(current, layout);
   noLinks(backupName);
   atomic(backupName, current);
   try {
@@ -279,7 +299,11 @@ function restoreHubLauncher(info, state, names) {
   const backup = readBounded(path.join(names.directory, 'launcher.original.js'));
   const current = readBounded(filename);
   if (!backup || !current || hash(backup) !== state.launcher.originalHash || hash(current) !== state.launcher.patchedHash) return false;
-  if (![HUB_ENV_INJECTION, LEGACY_HUB_ENV_INJECTION].some(injection => current.equals(hubInjection(backup, injection)))) return false;
+  const layout = hubLayout(backup.toString('utf8'));
+  if (!layout) return false;
+  const candidates = [layout.injection, LEGACY_HUB_ENV_INJECTION]
+    .map(injection => hubInjection(backup, { anchor: layout.anchor, injection }));
+  if (!candidates.some(candidate => current.equals(candidate))) return false;
   atomic(filename, backup);
   return true;
 }

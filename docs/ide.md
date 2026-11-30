@@ -37,6 +37,19 @@ the 2.6.0 extension layout and is treated the same way: it is accepted only when
 refused otherwise without changing files. It is recognized from a user report and
 has not been run live yet. The VS Code extension uses the same backend; see
 [VS Code extension](vscode.md).
+
+IDE **2.9.0** (Linux build, commit `0218207…`) keeps the 2.6.0 extension layout
+and the `agy` hub's `CLOUD_CODE_URL` contract, but it rebuilds the hub
+environment literal: `AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV` is inserted
+before `ANTIGRAVITY_VSCODE_HOST`, and the vscode namespace alias is `l` instead
+of `n`. The adapter therefore selects an injection from a small layout table and
+uses one only when its anchor occurs exactly once in the launcher, so 2.6.0 and
+2.7.0 builds keep their original anchor. Read-only preflight, apply, restore and
+the resulting `CLOUD_CODE_URL` value in the hub environment were exercised on
+that Linux build, and live use confirmed that the native picker lists the
+proxy's models, that selecting one works, and that a chat turn returns a
+streamed reply. A build with different launcher code is still refused without
+changing files.
 Install the IDE edition from the [official download page](https://antigravity.google/download).
 
 ## Check, configure and launch
