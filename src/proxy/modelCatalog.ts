@@ -78,6 +78,94 @@ export interface CatalogEntry {
   listEntry: Record<string, unknown>;
 }
 
+export type NativeModelRole = 'orchestrator' | 'executor';
+
+export interface OrchestratorRoleIds {
+  orchestrators: string[];
+  executors: string[];
+}
+
+/**
+ * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
+ * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
+ */
+export function mergeOrchestratorModelRoles(
+  upstream: unknown,
+  roles: OrchestratorRoleIds,
+): { changed: boolean; payload: unknown } {
+  if (!roles.orchestrators.length && !roles.executors.length) return { changed: false, payload: upstream };
+  if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
+    return { changed: false, payload: upstream };
+  }
+  const root = upstream as Record<string, unknown>;
+  if (!Array.isArray(root.flags)) return { changed: false, payload: upstream };
+
+  const flagIndex = root.flags.findIndex(
+    (entry) =>
+      Boolean(entry) &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      (entry as Record<string, unknown>).name === 'orchestrator-model-roles',
+  );
+  if (flagIndex < 0) return { changed: false, payload: upstream };
+
+  const flag = root.flags[flagIndex] as Record<string, unknown>;
+  const valueKey =
+    typeof flag.stringValue === 'string'
+      ? 'stringValue'
+      : typeof flag.string_value === 'string'
+        ? 'string_value'
+        : null;
+  if (!valueKey) return { changed: false, payload: upstream };
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(flag[valueKey] as string);
+  } catch {
+    return { changed: false, payload: upstream };
+  }
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+    return { changed: false, payload: upstream };
+  }
+  const roleMap = decoded as Record<string, unknown>;
+  if (!Array.isArray(roleMap.orchestrators) || !Array.isArray(roleMap.executors)) {
+    return { changed: false, payload: upstream };
+  }
+
+  const appendUnique = (existing: unknown[], additions: string[]) => {
+    const seen = new Set(existing);
+    const next = [...existing];
+    let added = false;
+    for (const id of additions) {
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      next.push(id);
+      added = true;
+    }
+    return { next, added };
+  };
+
+  const orchestrators = appendUnique(roleMap.orchestrators, roles.orchestrators);
+  const executors = appendUnique(roleMap.executors, roles.executors);
+  if (!orchestrators.added && !executors.added) return { changed: false, payload: upstream };
+
+  const updatedFlag = {
+    ...flag,
+    [valueKey]: JSON.stringify({
+      ...roleMap,
+      orchestrators: orchestrators.next,
+      executors: executors.next,
+    }),
+  };
+  return {
+    changed: true,
+    payload: {
+      ...root,
+      flags: root.flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
+    },
+  };
+}
+
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
 export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown> {
   const result: Record<string, unknown> =

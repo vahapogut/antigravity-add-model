@@ -16,6 +16,19 @@ export interface CatalogEntry {
     mapEntry: Record<string, unknown>;
     listEntry: Record<string, unknown>;
 }
+export type NativeModelRole = 'orchestrator' | 'executor';
+export interface OrchestratorRoleIds {
+    orchestrators: string[];
+    executors: string[];
+}
+/**
+ * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
+ * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
+ */
+export declare function mergeOrchestratorModelRoles(upstream: unknown, roles: OrchestratorRoleIds): {
+    changed: boolean;
+    payload: unknown;
+};
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
 export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown>;
 //# sourceMappingURL=modelCatalog.d.ts.map
