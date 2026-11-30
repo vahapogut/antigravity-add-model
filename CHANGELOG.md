@@ -2,6 +2,11 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — IDE 2.9.0
+
+- `ide:check` and `ide:apply` recognize Antigravity IDE 2.9.0 (Linux build, commit `0218207…`). The hub still reads `CLOUD_CODE_URL` and the extension layout is unchanged, but the launcher's environment literal gained `AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV` and the vscode namespace alias is `l`, so the injection anchor is now selected from a layout table instead of one fixed string. A 2.9.0 build whose launcher does not match the inspected shape is still refused without changing files.
+- Verified with read-only preflight, apply, restore and the resulting hub environment on that Linux build. Live use then confirmed the native picker, model selection and a streamed chat reply.
+
 ### Unreleased — Duplicate model names and inherited subagent models
 
 - A model name that appears more than once in `custom_models.json` no longer gets a second native picker identity. Only the first entry is active, and the model list says so for the others. A blank display name falls back to the provider model ID, then to the short model name (#76).
