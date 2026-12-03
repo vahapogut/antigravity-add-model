@@ -2,6 +2,11 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — /btw after subagents
+
+- `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
+- Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86). On AICode-routed accounts the Orchestrator and Executor dropdowns keep listing only native models, as confirmed in #85.
+
 ### Unreleased — Orchestrator and Executor dropdowns (opt-in)
 
 - A saved model can opt into Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns with `nativeRoles` (`orchestrator`, `executor` or both), set under **Advanced settings** or in JSON. It is off by default (#75, #80).

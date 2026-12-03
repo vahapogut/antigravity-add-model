@@ -164,7 +164,9 @@ When at least one enabled model opts in, the local proxy intercepts `/v1internal
 
 **AICode-routed accounts:** Accounts that Google routes to AICode fetch experiment flags directly from `aicode.googleapis.com` rather than the Cloud Code endpoint, so the native Orchestrator and Executor dropdowns will not list custom models on those accounts.
 
-Status: on standalone 2.36.0 with an AICode-routed account, saving `nativeRoles` and the proxy intercepting `listExperiments` were confirmed. That the dropdowns list the model and route a turn to it on a Cloud Code-routed account has not been checked live yet; please report the result.
+Status: issue #85 confirmed this on an AICode-routed account (standalone 2.35.0): `nativeRoles` is saved and `listExperiments` is intercepted, but the dropdowns list native models only. The addon does not switch accounts away from AICode and does not intercept `aicode.googleapis.com`, so this will not change.
+
+To check your account, look for `CCPA routed this account to AICode` or `UseAICodeMendel routing switch changed: false -> true` in `language_server.log`. On such an account the custom models can show up in the dropdowns for a moment, until the AICode flags arrive. A choice made in that moment may then not be used (issue #89). The dropdowns have not yet been confirmed on a Cloud Code-routed account; please report the result in issue #75.
 
 ## Compaction threshold
 
