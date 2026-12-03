@@ -114,6 +114,17 @@ describe('subagent routing at the common Gemini boundary', () => {
     expect(JSON.stringify(prepared.body)).not.toContain('antigravity-subagent-route');
   });
 
+  it('allows /btw or forked conversations inheriting another parent subagent history without 409', () => {
+    const bridge = new SubagentRoutingBridge();
+    const emitted = spawn(bridge, ['custom-a'], 'parent-a');
+    const btwBody = history(emitted, { conversationId: 'child-from-parent-a' }, 'btw-side-conversation');
+    const prepared = bridge.prepareRequest(btwBody, resolve);
+    expect(prepared.modelName).toBeUndefined();
+    expect(JSON.stringify(prepared.body)).not.toContain('antigravity-subagent-route');
+    // Original parent's child marker still routes its actual child properly
+    expect(bridge.prepareRequest(child(prompt(emitted), 'actual-child'), resolve).modelName).toBe('custom-a');
+  });
+
   it.each(['live', 'restarted', 'expired'] as const)(
     'cleans two quoted child snapshots after compaction with %s routing state',
     (state) => {

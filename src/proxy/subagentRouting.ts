@@ -440,8 +440,13 @@ export class SubagentRoutingBridge {
                 expired = true;
                 continue;
               }
-              if (context.stable && state.scope !== context.scope)
-                throw new SubagentRoutingError('Subagent tool history belongs to another parent conversation.');
+              if (context.stable && state.scope !== context.scope) {
+                // Side-question (/btw) or forked conversations inherit a copy of the
+                // parent's invoke_subagent history under a new scope. Strip the marker
+                // and skip routing/binding it instead of rejecting the conversation.
+                expired = true;
+                continue;
+              }
               markerStates.push(state);
               entryMarkers.set(index, token);
               if (state.selector === undefined) {
