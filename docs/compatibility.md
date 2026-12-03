@@ -351,6 +351,16 @@ starts and shutdowns are coordinated so a restart does not collide with its own 
 
 The [verified Windows 10 / standalone Antigravity 2.0.6 case](verification-windows-native-picker.md) records the observed Language Server bypass, post-patch log signatures, and the limits of that single-machine validation.
 
+## Custom models fail in API-project usage mode
+
+Antigravity can serve models through a personal Google Cloud or AI Studio project instead of a Google account subscription (the usage mode chosen during onboarding). In that mode the app sends generation requests directly to `aiplatform.googleapis.com` and not through the Cloud Code endpoints that the addon redirects. The model list still passes through the local proxy, so custom models appear in the picker, but sending a message to one fails with:
+
+```
+Could not determine Vertex model ID
+```
+
+Native Gemini models keep working in that mode. Custom models need the Google account (Cloud Code) usage mode; switch back to it in Antigravity's settings to use them. The addon does not intercept `aiplatform.googleapis.com` (issue #86).
+
 ## Provider 403/404 errors are a separate problem
 
 The `UNSUPPORTED_LOCATION` response in issue #1 is a Google account/service
