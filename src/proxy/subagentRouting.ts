@@ -159,6 +159,27 @@ function subagents(call: JsonObject): JsonObject[] | undefined {
   }
   return undefined;
 }
+const SESSION_START_HOOK_PREFIX = 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.';
+const SESSION_START_HOOK_MARKER =
+  /<SYSTEM_MESSAGE>\r?\nThe following system message was injected by a SessionStart hook:/;
+
+/** Antigravity injects SessionStart hook messages before a child's initial prompt. */
+function isSessionStartHookMessage(content: { role?: string; parts?: Record<string, unknown>[] }): boolean {
+  if (content.role !== 'user' || !Array.isArray(content.parts) || !content.parts.length) return false;
+  if (content.parts.some((part) => typeof part.text !== 'string' || part.functionCall || part.functionResponse))
+    return false;
+  const text = content.parts
+    .map((part) => part.text as string)
+    .join('')
+    .trim();
+  return (
+    text.startsWith(SESSION_START_HOOK_PREFIX) &&
+    SESSION_START_HOOK_MARKER.test(text) &&
+    text.endsWith('</SYSTEM_MESSAGE>') &&
+    tokens(text).length === 0
+  );
+}
+
 function callKey(scope: string, id: string): string {
   return JSON.stringify([scope, id]);
 }
@@ -308,11 +329,19 @@ export class SubagentRoutingBridge {
       httpModelName: requestModelName,
     };
     const contents = prepared.contents || [];
-    const firstUser = contents.findIndex(
-      (content) =>
+    let firstUser = -1;
+    for (let index = 0; index < contents.length; index++) {
+      const content = contents[index];
+      if (content.role === 'model') break;
+      if (
         content.role === 'user' &&
-        content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall),
-    );
+        content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall)
+      ) {
+        if (isSessionStartHookMessage(content)) continue;
+        firstUser = index;
+        break;
+      }
+    }
     const routingTokens = new Set<string>();
     for (let index = 0; index < contents.length; index++) {
       const content = contents[index];
