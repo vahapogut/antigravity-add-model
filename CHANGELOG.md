@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — terms of service note
+
+- README: a note near the top says the addon is unofficial, what it changes in Antigravity's traffic (native requests forwarded with the Antigravity sign-in, the model list changed, the optional account pool calling Cloud Code itself), and that Google's terms may not allow this (#93).
+
 ### Unreleased — /btw after subagents
 
 - `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
