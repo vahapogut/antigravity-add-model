@@ -2,6 +2,12 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — subagents from Gemini parents, SessionStart hooks, stringified tool arguments
+
+- A custom model started as a subagent from a built-in Gemini parent failed with "The latest turn, system instructions and tools exceed the configured contextWindow" while the same model worked as its own subagent. Antigravity builds that child request for the parent's model, so it asked for Gemini's output limit (about 65k tokens), and the proxy reserved all of it out of the custom model's `contextWindow` and sent it as the provider's output limit. That request limit is now capped at the output limit advertised for the custom model; a saved `maxOutputTokens` still wins. The error now also gives the estimate and the room left (#98).
+- With a `SessionStart` hook configured, every subagent routed to a custom model failed with HTTP 409 ("A subagent routing marker must belong to the initial child prompt"), because the hook's injected message came before the child's prompt. Leading hook messages are now skipped when looking for the initial prompt; markers in later messages are still rejected (#95).
+- Tool arguments that a custom model sends as a JSON string where the tool expects an object, most often `call_mcp_tool`'s `Arguments`, are parsed into an object. Parameters declared as strings, arrays and malformed JSON are left as they are (#96).
+
 ### Unreleased — terms of service note
 
 - README: a note near the top says the addon is unofficial, what it changes in Antigravity's traffic (native requests forwarded with the Antigravity sign-in, the model list changed, the optional account pool calling Cloud Code itself), and that Google's terms may not allow this (#93).
