@@ -121,6 +121,23 @@ function subagents(call) {
     }
     return undefined;
 }
+const SESSION_START_HOOK_PREFIX = 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.';
+const SESSION_START_HOOK_MARKER = /<SYSTEM_MESSAGE>\r?\nThe following system message was injected by a SessionStart hook:/;
+/** Antigravity injects SessionStart hook messages before a child's initial prompt. */
+function isSessionStartHookMessage(content) {
+    if (content.role !== 'user' || !Array.isArray(content.parts) || !content.parts.length)
+        return false;
+    if (content.parts.some((part) => typeof part.text !== 'string' || part.functionCall || part.functionResponse))
+        return false;
+    const text = content.parts
+        .map((part) => part.text)
+        .join('')
+        .trim();
+    return (text.startsWith(SESSION_START_HOOK_PREFIX) &&
+        SESSION_START_HOOK_MARKER.test(text) &&
+        text.endsWith('</SYSTEM_MESSAGE>') &&
+        tokens(text).length === 0);
+}
 function callKey(scope, id) {
     return JSON.stringify([scope, id]);
 }
@@ -253,8 +270,19 @@ class SubagentRoutingBridge {
             httpModelName: requestModelName,
         };
         const contents = prepared.contents || [];
-        const firstUser = contents.findIndex((content) => content.role === 'user' &&
-            content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall));
+        let firstUser = -1;
+        for (let index = 0; index < contents.length; index++) {
+            const content = contents[index];
+            if (content.role === 'model')
+                break;
+            if (content.role === 'user' &&
+                content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall)) {
+                if (isSessionStartHookMessage(content))
+                    continue;
+                firstUser = index;
+                break;
+            }
+        }
         const routingTokens = new Set();
         for (let index = 0; index < contents.length; index++) {
             const content = contents[index];

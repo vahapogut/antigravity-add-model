@@ -320,6 +320,84 @@ describe('normalizeToolArgs', () => {
     const result = normalizeToolArgs('view_file', ['/single.js'] as unknown as Record<string, unknown>);
     expect(result).toEqual({ AbsolutePath: '/single.js' });
   });
+
+  it('parses stringified JSON objects for call_mcp_tool Arguments and object-typed schema properties', () => {
+    const untypedMcpSchema = new Map([
+      [
+        'call_mcp_tool',
+        {
+          type: 'object',
+          properties: {
+            ServerName: { type: 'string' },
+            ToolName: { type: 'string' },
+            Arguments: { description: 'Arguments to pass to the tool.' },
+          },
+        },
+      ],
+    ]);
+    expect(
+      normalizeToolArgs(
+        'call_mcp_tool',
+        { ServerName: 'devtools', ToolName: 'new_page', Arguments: '{"url":"https://example.com"}' },
+        untypedMcpSchema,
+      ),
+    ).toEqual({
+      ServerName: 'devtools',
+      ToolName: 'new_page',
+      Arguments: { url: 'https://example.com' },
+    });
+
+    expect(
+      normalizeToolArgs('call_mcp_tool', {
+        ServerName: 'devtools',
+        ToolName: 'new_page',
+        Arguments: '{"url":"https://example.com"}',
+      }),
+    ).toEqual({
+      ServerName: 'devtools',
+      ToolName: 'new_page',
+      Arguments: { url: 'https://example.com' },
+    });
+
+    const objectSchemas = new Map([
+      [
+        'custom_tool',
+        {
+          type: 'OBJECT',
+          properties: {
+            config: { type: 'OBJECT' },
+            optionalMeta: { type: ['object', 'null'] },
+            rawText: { type: 'STRING' },
+          },
+        },
+      ],
+    ]);
+    expect(
+      normalizeToolArgs(
+        'custom_tool',
+        { config: '{"a":1}', optionalMeta: '{"b":true}', rawText: '{"keep":"as-string"}' },
+        objectSchemas,
+      ),
+    ).toEqual({
+      config: { a: 1 },
+      optionalMeta: { b: true },
+      rawText: '{"keep":"as-string"}',
+    });
+
+    // Respects explicit string schemas and ignores non-object JSON or malformed JSON
+    const stringArgSchema = new Map([
+      ['call_mcp_tool', { type: 'object', properties: { Arguments: { type: 'string' } } }],
+    ]);
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '{"a":1}' }, stringArgSchema)).toEqual({
+      Arguments: '{"a":1}',
+    });
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '[1,2]' }, untypedMcpSchema)).toEqual({
+      Arguments: '[1,2]',
+    });
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '{bad json}' }, untypedMcpSchema)).toEqual({
+      Arguments: '{bad json}',
+    });
+  });
 });
 
 describe('collectToolSchemas', () => {
