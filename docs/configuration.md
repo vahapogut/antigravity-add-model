@@ -140,7 +140,11 @@ are supported in configuration but do not have a separate editor control.
 
 Timeout/budget fields accept `1`–`3600000` milliseconds. Context limiting uses a
 rough token estimate and removes whole oldest turns while preserving
-supported tool exchanges. The proxy refuses a latest turn that still cannot fit.
+supported tool exchanges. The proxy refuses a latest turn that still cannot fit;
+the error gives the estimate and the room left. The room for output comes off
+`contextWindow` first: `maxOutputTokens` when set, otherwise the request's own
+limit, capped at the output limit advertised for this model (a subagent started
+from a built-in Gemini parent asks for Gemini's limit).
 Retries and fallback stop after output starts; they do not duplicate an already
 streamed answer. Renaming/deleting a model updates its saved fallback references.
 For parallel workloads, see [fallback chains for rate-limited providers](providers.md#fallback-chains-for-rate-limited-providers)

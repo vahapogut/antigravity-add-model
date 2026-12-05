@@ -227,8 +227,11 @@ export function trimContext(body: GeminiBody, contextWindow?: number, maxOutputT
     groups.shift();
     result.contents = groups.flat();
   }
-  if (estimateContextTokens(result) > budget)
-    throw new Error('The latest turn, system instructions and tools exceed the configured contextWindow.');
+  const estimate = estimateContextTokens(result);
+  if (estimate > budget)
+    throw new Error(
+      `The latest turn, system instructions and tools exceed the configured contextWindow (about ${estimate} tokens; ${budget} left after reserving ${maxOutputTokens} of ${contextWindow} for output).`,
+    );
   return result;
 }
 

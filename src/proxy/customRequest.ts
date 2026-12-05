@@ -338,12 +338,16 @@ export async function runCustomModelRequest(
           let url: URL;
           let headers: registry.ProviderHeaders;
           try {
+            // A subagent routed from a built-in parent is built for the parent's model,
+            // so its output limit can exceed the one advertised for this model (#98).
+            const requestedOutput = Number(originalBody.generationConfig?.maxOutputTokens) || 0;
             const outputBudget =
               model.maxOutputTokens ??
-              Number(
-                originalBody.generationConfig?.maxOutputTokens ||
-                  (model.contextWindow ? Math.min(4000, Math.max(1, Math.floor(model.contextWindow / 4))) : 0),
-              );
+              (requestedOutput
+                ? Math.min(requestedOutput, detectModelCapabilities(model).maxOutputTokens)
+                : model.contextWindow
+                  ? Math.min(4000, Math.max(1, Math.floor(model.contextWindow / 4)))
+                  : 0);
             // The IDE can omit thought parts when replaying completed tool calls.
             // Recover only this conversation/provider's matching turn before budgeting.
             const history = format === 'openai' ? reasoningReplayCache.restore(originalBody, model) : originalBody;
