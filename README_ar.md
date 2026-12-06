@@ -253,7 +253,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 | نوع الاتصال | أمثلة متاحة في كتالوج الإعدادات المسبقة |
 | --- | --- |
-| خدمات متعددة النماذج | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
+| خدمات متعددة النماذج | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI, MartLLM |
 | واجهات API مستضافة مباشرة | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
 | خوادم محلية | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
 | نقاط اتصال أخرى | LiteLLM، ونقاط اتصال مخصصة متوافقة، أو بوابة نماذج تتطلب المصادقة |

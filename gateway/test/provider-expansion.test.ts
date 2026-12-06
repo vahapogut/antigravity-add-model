@@ -18,6 +18,7 @@ const additions = [
   'sambanova',
   'siliconflow',
   'novita',
+  'martllm',
   'dashscope',
   'deepseek',
   'mistral',

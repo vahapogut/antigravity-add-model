@@ -11,7 +11,7 @@ import { BUILTIN_PROVIDERS, getProviderApiKey, getProviderDefinition } from './p
 import type { OpenAIMessage } from './mapper.js';
 
 export type ProviderId = 'nvidia' | 'openrouter' | 'openai' | 'groq' | 'anthropic' | 'google' | 'zen' | 'opencode-go' |
-  'ollama' | 'vllm' | 'lmstudio' | 'together' | 'huggingface' | 'sambanova' | 'siliconflow' | 'novita' | 'dashscope' |
+  'ollama' | 'vllm' | 'lmstudio' | 'together' | 'huggingface' | 'sambanova' | 'siliconflow' | 'novita' | 'martllm' | 'dashscope' |
   'deepseek' | 'mistral' | 'xai' | 'cerebras' | 'fireworks' | 'workers-ai' | (string & {});
 
 export interface ProviderConfig {

@@ -27,6 +27,7 @@ export const PROVIDERS: readonly ProviderPreset[] = [
     false,
   ),
   preset('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1/chat/completions'),
+  preset('martllm', 'MartLLM', 'https://api.martllm.com/v1/chat/completions'),
   preset(
     'workers-ai',
     'Cloudflare Workers AI',
