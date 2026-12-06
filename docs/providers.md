@@ -89,6 +89,7 @@ uses the base URL and the environment variable shown below.
 | SambaNova / `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | [Chat](https://docs.sambanova.ai/docs/api-reference/chat-completions/create-chat-based-completion) |
 | SiliconFlow / `siliconflow` | `https://api.siliconflow.com/v1` | `SILICONFLOW_API_KEY` | [Chat](https://docs.siliconflow.com/en/api-reference/chat-completions/chat-completions) |
 | Novita AI / `novita` | `https://api.novita.ai/openai/v1` | `NOVITA_API_KEY` | [Chat](https://docs.novita.ai/api-reference/model-apis-llm-create-chat-completion) |
+| MartLLM / `martllm` | `https://api.martllm.com/v1` | `MARTLLM_API_KEY` | [Quickstart](https://martllm.com/docs/quickstart) |
 | Alibaba Cloud Model Studio / `dashscope` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | [Regions and endpoints](https://www.alibabacloud.com/help/en/model-studio/regions) |
 | DeepSeek / `deepseek` | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | [API guide](https://api-docs.deepseek.com/) |
 | Mistral AI / `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | [API reference](https://docs.mistral.ai/api) |

@@ -138,6 +138,13 @@ const DEFINITIONS: Omit<ProviderDef, 'baseUrlEnv'>[] = [
     adapterType: 'openai',
   },
   {
+    id: 'martllm',
+    name: 'MartLLM',
+    envKey: 'MARTLLM_API_KEY',
+    baseUrl: 'https://api.martllm.com/v1',
+    adapterType: 'openai',
+  },
+  {
     id: 'dashscope',
     name: 'Alibaba Cloud Model Studio (International)',
     envKey: 'DASHSCOPE_API_KEY',

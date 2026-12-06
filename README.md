@@ -215,7 +215,7 @@ for one account. See [setup, permissions and verification limits](docs/workers-a
 
 | Connection | Examples available in the preset catalog |
 | --- | --- |
-| Multi-model services | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
+| Multi-model services | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI, MartLLM |
 | Direct hosted APIs | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
 | Local servers | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
 | Other endpoints | LiteLLM, compatible custom endpoints, or an authenticated model gateway |

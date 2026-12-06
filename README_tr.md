@@ -231,7 +231,7 @@ Bu seçenek **50999** portunu gerektirir ve yedekleme/geri alma sürecine dahild
 
 | Bağlantı | Hazır sağlayıcı kataloğundan örnekler |
 | --- | --- |
-| Çok modelli servisler | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
+| Çok modelli servisler | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI, MartLLM |
 | Doğrudan barındırılan API'ler | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
 | Yerel sunucular | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
 | Diğer uç noktalar | LiteLLM, uyumlu özel uç noktalar veya kimlik doğrulamalı model ağ geçidi |

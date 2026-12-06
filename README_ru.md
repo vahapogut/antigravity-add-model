@@ -231,7 +231,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 | Тип подключения | Примеры из каталога предустановок |
 | --- | --- |
-| Сервисы с большим выбором моделей | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
+| Сервисы с большим выбором моделей | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI, MartLLM |
 | Прямые облачные API | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
 | Локальные серверы | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
 | Другие конечные точки | LiteLLM, совместимые пользовательские конечные точки или шлюз моделей с аутентификацией |

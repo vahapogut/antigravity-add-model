@@ -202,7 +202,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 | 连接类型 | 预设目录中包含的服务商示例 |
 | --- | --- |
-| 多模型聚合平台 | OpenRouter、Together AI、Hugging Face Inference Providers、Fireworks AI、SiliconFlow（硅基流动）、Novita AI |
+| 多模型聚合平台 | OpenRouter、Together AI、Hugging Face Inference Providers、Fireworks AI、SiliconFlow（硅基流动）、Novita AI、MartLLM |
 | 官方直连 API | OpenAI、Anthropic、Google Gemini、DeepSeek、Groq、Mistral、xAI、Cerebras、SambaNova、Alibaba Cloud Model Studio（阿里云百炼 / DashScope）、NVIDIA NIM |
 | 本地推理服务 | Ollama、LM Studio、llama.cpp、vLLM、LocalAI、TabbyAPI、Text Generation WebUI |
 | 其他自定义端点 | LiteLLM、兼容的自定义端点（Custom Endpoint）或带身份认证的模型网关 |

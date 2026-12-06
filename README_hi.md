@@ -231,7 +231,7 @@ Windows के कुछ पहचाने गए लैंग्वेज-स�
 
 | कनेक्शन | प्रीसेट कैटलॉग में उपलब्ध उदाहरण |
 | --- | --- |
-| कई मॉडल देने वाली सेवाएँ | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
+| कई मॉडल देने वाली सेवाएँ | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI, MartLLM |
 | सीधे होस्ट किए गए API | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
 | स्थानीय सर्वर | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
 | अन्य एंडपॉइंट | LiteLLM, संगत कस्टम एंडपॉइंट या प्रमाणित मॉडल गेटवे |
