@@ -1438,6 +1438,7 @@ window.addEventListener('DOMContentLoaded', () => {
         'agy-api-format',
         [
           ['openai', 'OpenAI compatible'],
+          ['responses', 'OpenAI Responses'],
           ['anthropic', 'Anthropic Messages'],
           ['google', 'Google Gemini'],
         ],

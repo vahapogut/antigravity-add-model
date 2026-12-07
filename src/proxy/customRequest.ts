@@ -350,7 +350,10 @@ export async function runCustomModelRequest(
                   : 0);
             // The IDE can omit thought parts when replaying completed tool calls.
             // Recover only this conversation/provider's matching turn before budgeting.
-            const history = format === 'openai' ? reasoningReplayCache.restore(originalBody, model) : originalBody;
+            const history =
+              format === 'openai' || format === 'responses'
+                ? reasoningReplayCache.restore(originalBody, model)
+                : originalBody;
             // Each attempt uses its own model's prompt, so a fallback never inherits the
             // primary's. Added before trimming so the context budget counts it.
             const prompted = appendModelSystemPrompt(history, model.systemPrompt);
@@ -505,7 +508,8 @@ export async function runCustomModelRequest(
                   throw new UpstreamError('Upstream sent malformed SSE JSON.');
                 }
               }
-              if (chunk.error || chunk.type === 'error') throw new UpstreamError('Upstream reported a stream error.');
+              if (chunk.error || chunk.type === 'error' || chunk.type === 'response.failed')
+                throw new UpstreamError('Upstream reported a stream error.');
               if (cloudCode && chunk.response) chunk = chunk.response;
               diagnostic.observe(chunk, format);
               const delta = chunk.choices?.[0]?.delta;
@@ -518,11 +522,16 @@ export async function runCustomModelRequest(
                 chunk.delta?.text ||
                 chunk.delta?.thinking ||
                 chunk.delta?.partial_json ||
+                (chunk.type === 'response.output_text.delta' && chunk.delta) ||
+                (chunk.type === 'response.reasoning_summary_text.delta' && chunk.delta) ||
+                (chunk.type === 'response.output_item.done' && chunk.item?.type === 'function_call') ||
                 chunk.candidates?.[0]?.content?.parts?.length
               )
                 upstreamOutput = true;
               if (
                 chunk.type === 'message_stop' ||
+                chunk.type === 'response.completed' ||
+                chunk.type === 'response.incomplete' ||
                 chunk.choices?.[0]?.finish_reason ||
                 chunk.candidates?.[0]?.finishReason
               )
@@ -543,6 +552,8 @@ export async function runCustomModelRequest(
                 }
                 for (const args of completed.values()) validateToolArguments(args);
               }
+              if (chunk.type === 'response.output_item.done' && chunk.item?.type === 'function_call')
+                validateToolArguments(chunk.item.arguments);
               const mapped = registry.translateStreamChunk(
                 model.provider,
                 chunk,
@@ -556,7 +567,7 @@ export async function runCustomModelRequest(
                 finishReason?: string;
               } | null;
               if (mapped) {
-                if (format === 'openai') observeCandidate(mapped);
+                if (format === 'openai' || format === 'responses') observeCandidate(mapped);
                 if (mapped.content?.parts?.length) emitted = true;
                 if (mapped.finishReason && mapped.finishReason !== 'OTHER') finalReason = true;
                 // A role-only or empty completion must not commit headers and prevent fallback.
@@ -606,12 +617,17 @@ export async function runCustomModelRequest(
             diagnostic.observe(parsed, format);
             if (
               (format === 'openai' && !parsed.choices?.[0]?.message) ||
+              (format === 'responses' && !Array.isArray(parsed.output)) ||
               (format === 'anthropic' && !Array.isArray(parsed.content))
             )
               throw new UpstreamError('Upstream returned an invalid completion.');
             if (parsed.choices?.[0]?.message?.tool_calls?.length) {
               upstreamOutput = true;
               for (const tool of parsed.choices[0].message.tool_calls) validateToolArguments(tool.function?.arguments);
+            }
+            if (format === 'responses') {
+              for (const item of parsed.output || [])
+                if (item?.type === 'function_call') validateToolArguments(item.arguments);
             }
             // Some compatible endpoints return a complete JSON response even when stream=true.
             const mapped = registry.translateResponse(
@@ -625,7 +641,8 @@ export async function runCustomModelRequest(
               candidates?: unknown[];
             };
             if (!mapped?.candidates?.length) throw new UpstreamError('Upstream returned no candidates.');
-            if (format === 'openai') for (const candidate of mapped.candidates) observeCandidate(candidate);
+            if (format === 'openai' || format === 'responses')
+              for (const candidate of mapped.candidates) observeCandidate(candidate);
             if (
               kind === 'generation-test' &&
               !mapped.candidates.some((candidate) => {
@@ -661,7 +678,7 @@ export async function runCustomModelRequest(
           }
           // Do not retain partial, failed, cancelled, or retried output. This cache
           // outlives the per-attempt translator state, but never the proxy service.
-          if (format === 'openai' && !replayOverflow && !signal.aborted)
+          if ((format === 'openai' || format === 'responses') && !replayOverflow && !signal.aborted)
             reasoningReplayCache.record(originalBody, model, [
               { text: replayReasoning, thought: true },
               ...replayCalls,
