@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.EFFORT_THINKING_LEVEL = void 0;
 exports.legacyModelSlug = legacyModelSlug;
 exports.localModelSlug = localModelSlug;
 exports.catalogModelSlug = catalogModelSlug;
@@ -8,7 +9,9 @@ exports.fallbackModelDisplayName = fallbackModelDisplayName;
 exports.catalogDisplayNames = catalogDisplayNames;
 exports.mergeOrchestratorModelRoles = mergeOrchestratorModelRoles;
 exports.mergeCloudCodeCatalog = mergeCloudCodeCatalog;
+exports.withEffortGroups = withEffortGroups;
 const node_crypto_1 = require("node:crypto");
+exports.EFFORT_THINKING_LEVEL = { low: 1, medium: 2, high: 3, xhigh: 100 };
 const slugPart = (value) => value
     .replace(/^models\//, '')
     .replace(/[^a-zA-Z0-9]+/g, '-')
@@ -22,6 +25,8 @@ function localModelSlug(model) {
     return `custom-${slugPart(model.name)}-${(0, node_crypto_1.createHash)('sha256').update(model.name).digest('hex').slice(0, 12)}`;
 }
 function catalogModelSlug(model, models) {
+    if (model.effortGroup)
+        return `${model.effortGroup.id}-${model.effortGroup.suffix}`;
     const legacy = legacyModelSlug(model);
     return models.filter((item) => legacyModelSlug(item) === legacy).length === 1 &&
         !models.some((item) => item.name !== model.name && localModelSlug(item) === legacy)
@@ -33,6 +38,8 @@ function matchesModelSlug(model, value, models) {
     return id === localModelSlug(model) || id === catalogModelSlug(model, models);
 }
 function fallbackModelDisplayName(model) {
+    if (model.effortGroup)
+        return `${model.effortGroup.displayName} (${model.effortGroup.label})`;
     const display = typeof model.displayName === 'string' ? model.displayName.trim() : '';
     if (display)
         return display;
@@ -200,5 +207,24 @@ function mergeCloudCodeCatalog(upstream, entries) {
     if (!attached)
         result.agentModelSorts.push({ displayName: 'Custom models', groups: [{ modelIds: ids }] });
     return result;
+}
+/** Declare the picker rows whose entries differ only by thinking level, mirroring native `groupedModels`. */
+function withEffortGroups(catalog, models) {
+    var _a;
+    const groups = {};
+    for (const model of models) {
+        const group = model.effortGroup;
+        if (!group)
+            continue;
+        const entry = (groups[_a = group.id] ?? (groups[_a] = { displayName: group.displayName, supportedThinkingLevels: [] }));
+        entry.supportedThinkingLevels.push({ thinkingSuffix: group.suffix, thinkingDisplayName: group.label });
+    }
+    const order = Object.keys(exports.EFFORT_THINKING_LEVEL);
+    for (const entry of Object.values(groups))
+        entry.supportedThinkingLevels.sort((a, b) => order.indexOf(a.thinkingSuffix) - order.indexOf(b.thinkingSuffix));
+    if (!Object.keys(groups).length)
+        return catalog;
+    const existing = catalog.groupedModels && typeof catalog.groupedModels === 'object' ? catalog.groupedModels : {};
+    return { ...catalog, groupedModels: { ...existing, ...groups } };
 }
 //# sourceMappingURL=modelCatalog.js.map

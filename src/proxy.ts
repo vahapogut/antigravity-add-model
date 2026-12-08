@@ -30,6 +30,8 @@ export interface CustomModel {
   apiFormat?: import('./providers').ApiFormat;
   fallbackModels?: string[];
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /** Groups this entry with its siblings into one picker row that has a native Thinking effort submenu. */
+  effortGroup?: import('./proxy/modelCatalog').EffortGroup;
   compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   compactionThresholdPercent?: number;
   thinkingBudget?: number;
@@ -137,6 +139,8 @@ import { CloudCodeRouting } from './proxy/cloudCodeRouting';
 import {
   catalogModelSlug,
   catalogDisplayNames,
+  EFFORT_THINKING_LEVEL,
+  withEffortGroups,
   fallbackModelDisplayName,
   localModelSlug,
   mergeCloudCodeCatalog,
@@ -252,7 +256,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
   const models = loadCustomModels();
   const identities = modelIdentities(models, upstream);
   const labels = catalogDisplayNames(models, upstream);
-  return mergeCloudCodeCatalog(
+  const catalog = mergeCloudCodeCatalog(
     upstream,
     models
       .filter((model) => identities.get(model.name)?.placeholderId)
@@ -269,6 +273,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
             displayName: labels.get(model.name),
             ...capabilities,
             recommended: true,
+            ...(model.effortGroup ? { thinkingLevel: EFFORT_THINKING_LEVEL[model.effortGroup.suffix] } : {}),
             maxTokens: nativeCap.maxTokens,
             maxOutputTokens: cap.maxOutputTokens,
             tokenizerType: 'LLAMA_WITH_SPECIAL',
@@ -293,6 +298,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
         };
       }),
   );
+  return withEffortGroups(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
 }
 
 function getAdvertisedModelCapabilities(model: CustomModel) {

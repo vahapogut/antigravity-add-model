@@ -1,9 +1,20 @@
 import { createHash } from 'node:crypto';
 
+/** One effort level of a model that the picker shows as a single row with a "Thinking effort" submenu. */
+export interface EffortGroup {
+  /** Lowercase slug of the whole group; catalog entries use `${id}-${suffix}`. */
+  id: string;
+  /** Row label in the picker. */
+  displayName: string;
+  suffix: 'low' | 'medium' | 'high' | 'xhigh';
+  label: string;
+}
+export const EFFORT_THINKING_LEVEL: Record<EffortGroup['suffix'], number> = { low: 1, medium: 2, high: 3, xhigh: 100 };
 export interface CatalogIdentity {
   name: string;
   externalModelName?: string;
   displayName?: string;
+  effortGroup?: EffortGroup;
 }
 const slugPart = (value: string) =>
   value
@@ -19,6 +30,7 @@ export function localModelSlug(model: CatalogIdentity): string {
   return `custom-${slugPart(model.name)}-${createHash('sha256').update(model.name).digest('hex').slice(0, 12)}`;
 }
 export function catalogModelSlug(model: CatalogIdentity, models: CatalogIdentity[]): string {
+  if (model.effortGroup) return `${model.effortGroup.id}-${model.effortGroup.suffix}`;
   const legacy = legacyModelSlug(model);
   return models.filter((item) => legacyModelSlug(item) === legacy).length === 1 &&
     !models.some((item) => item.name !== model.name && localModelSlug(item) === legacy)
@@ -31,6 +43,7 @@ export function matchesModelSlug(model: CatalogIdentity, value: string, models: 
 }
 
 export function fallbackModelDisplayName(model: CatalogIdentity): string {
+  if (model.effortGroup) return `${model.effortGroup.displayName} (${model.effortGroup.label})`;
   const display = typeof model.displayName === 'string' ? model.displayName.trim() : '';
   if (display) return display;
   const external = typeof model.externalModelName === 'string' ? model.externalModelName.trim() : '';
@@ -212,4 +225,21 @@ export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]
   if (!attached)
     (result.agentModelSorts as unknown[]).push({ displayName: 'Custom models', groups: [{ modelIds: ids }] });
   return result;
+}
+
+/** Declare the picker rows whose entries differ only by thinking level, mirroring native `groupedModels`. */
+export function withEffortGroups(catalog: Record<string, unknown>, models: CatalogIdentity[]): Record<string, unknown> {
+  const groups: Record<string, { displayName: string; supportedThinkingLevels: { thinkingSuffix: string; thinkingDisplayName: string }[] }> = {};
+  for (const model of models) {
+    const group = model.effortGroup;
+    if (!group) continue;
+    const entry = (groups[group.id] ??= { displayName: group.displayName, supportedThinkingLevels: [] });
+    entry.supportedThinkingLevels.push({ thinkingSuffix: group.suffix, thinkingDisplayName: group.label });
+  }
+  const order = Object.keys(EFFORT_THINKING_LEVEL);
+  for (const entry of Object.values(groups))
+    entry.supportedThinkingLevels.sort((a, b) => order.indexOf(a.thinkingSuffix) - order.indexOf(b.thinkingSuffix));
+  if (!Object.keys(groups).length) return catalog;
+  const existing = catalog.groupedModels && typeof catalog.groupedModels === 'object' ? catalog.groupedModels : {};
+  return { ...catalog, groupedModels: { ...existing, ...groups } };
 }

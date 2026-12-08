@@ -1,7 +1,18 @@
+/** One effort level of a model that the picker shows as a single row with a "Thinking effort" submenu. */
+export interface EffortGroup {
+    /** Lowercase slug of the whole group; catalog entries use `${id}-${suffix}`. */
+    id: string;
+    /** Row label in the picker. */
+    displayName: string;
+    suffix: 'low' | 'medium' | 'high' | 'xhigh';
+    label: string;
+}
+export declare const EFFORT_THINKING_LEVEL: Record<EffortGroup['suffix'], number>;
 export interface CatalogIdentity {
     name: string;
     externalModelName?: string;
     displayName?: string;
+    effortGroup?: EffortGroup;
 }
 export declare function legacyModelSlug(model: CatalogIdentity): string;
 /** An always-available routing alias tied to the saved model, including its effort settings. */
@@ -31,4 +42,6 @@ export declare function mergeOrchestratorModelRoles(upstream: unknown, roles: Or
 };
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
 export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown>;
+/** Declare the picker rows whose entries differ only by thinking level, mirroring native `groupedModels`. */
+export declare function withEffortGroups(catalog: Record<string, unknown>, models: CatalogIdentity[]): Record<string, unknown>;
 //# sourceMappingURL=modelCatalog.d.ts.map

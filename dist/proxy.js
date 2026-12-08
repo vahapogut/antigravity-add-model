@@ -168,7 +168,7 @@ function customCloudCodeCatalog(upstream = {}) {
     const models = loadCustomModels();
     const identities = modelIdentities(models, upstream);
     const labels = (0, modelCatalog_1.catalogDisplayNames)(models, upstream);
-    return (0, modelCatalog_1.mergeCloudCodeCatalog)(upstream, models
+    const catalog = (0, modelCatalog_1.mergeCloudCodeCatalog)(upstream, models
         .filter((model) => identities.get(model.name)?.placeholderId)
         .map((model) => {
         const identity = identities.get(model.name);
@@ -183,6 +183,7 @@ function customCloudCodeCatalog(upstream = {}) {
                 displayName: labels.get(model.name),
                 ...capabilities,
                 recommended: true,
+                ...(model.effortGroup ? { thinkingLevel: modelCatalog_1.EFFORT_THINKING_LEVEL[model.effortGroup.suffix] } : {}),
                 maxTokens: nativeCap.maxTokens,
                 maxOutputTokens: cap.maxOutputTokens,
                 tokenizerType: 'LLAMA_WITH_SPECIAL',
@@ -206,6 +207,7 @@ function customCloudCodeCatalog(upstream = {}) {
             },
         };
     }));
+    return (0, modelCatalog_1.withEffortGroups)(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
 }
 function getAdvertisedModelCapabilities(model) {
     const cap = (0, modelUtils_1.detectModelCapabilities)(model);
