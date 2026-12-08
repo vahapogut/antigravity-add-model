@@ -26,6 +26,7 @@ export function initializeConfig(): string {
   return USER_ENV_PATH;
 }
 
+//Provider 密钥及运行配置，存储文件在env
 export function readSettings(): Record<string, string> {
   return dotenv.parse(fs.readFileSync(initializeConfig(), 'utf8'));
 }

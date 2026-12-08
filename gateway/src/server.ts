@@ -36,12 +36,14 @@ function authorized(req: http.IncomingMessage): boolean {
   const a = Buffer.from(key), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-
+  //check HTTP resource and host of HTTP require and DSN Redingding 
 function secureOrigin(req: http.IncomingMessage, host: string): boolean {
   try {
-    const authority = req.headers.host || '';
+    const authority = req.headers.host || '';  //authority：get the HTTP request body Host
     const hostname = new URL(`http://${authority}`).hostname.replace(/^\[|\]$/g, '');
+     //防止本地的服务被外部域名绕过去
     if (isLoopback(host) && !isLoopback(hostname)) return false;
+     //check the Origin and Host is same or not  
     if (req.headers.origin && new URL(req.headers.origin).host !== authority) return false;
     return true;
   } catch { return false; }
@@ -91,7 +93,7 @@ async function generate(req: http.IncomingMessage, res: http.ServerResponse, mod
   }
   let mapped = mapContentsToMessages(contents, system);
   Object.assign(mapped, mapGenerationConfig(input.generationConfig));
-  mapped.tools = mapTools(input.tools || []);
+  mapped.tools = mapTools(input.tools || []);//接受宿主提供的工具
   injectContext(mapped, config.contextStripMode);
   mapped = await compactIfNeeded(mapped, model, getRouter(), controller.signal);
   if (controller.signal.aborted) return;
@@ -150,16 +152,26 @@ async function generate(req: http.IncomingMessage, res: http.ServerResponse, mod
   }
 }
 
+//同一个进程挂载两个HTTP服务 
+// Generation  默认端口 51000 接受模型的请求调用上有的Provider
+//  和 Dashborad 服务 默认端口 51001 接受管理页面的/api/* 管理接口  
 export interface GatewayInstance { generationPort: number; dashboardPort: number; host: string; close(): Promise<void> }
 
 export async function startGateway(): Promise<GatewayInstance> {
   const host = process.env.AG_GATEWAY_HOST || '127.0.0.1';
-  if (!isLoopback(host) && process.env.AG_GATEWAY_REMOTE !== 'true') throw new Error('Non-loopback binding requires AG_GATEWAY_REMOTE=true');
-  if ((process.env.AG_GATEWAY_TOKEN || '').length < 16) throw new Error('AG_GATEWAY_TOKEN must contain at least 16 characters');
-  if (!config.dashboardUser || config.dashboardPassword.length < 16) throw new Error('Dashboard credentials are required (password at least 16 characters)');
-  for (const value of [config.proxyPort, config.apiPort]) if (!Number.isInteger(value) || value < 0 || value > 65535) throw new Error('Invalid listening port');
+  if (!isLoopback(host) && process.env.AG_GATEWAY_REMOTE !== 'true')
+     throw new Error('Non-loopback binding requires AG_GATEWAY_REMOTE=true');
+  if ((process.env.AG_GATEWAY_TOKEN || '').length < 16) 
+    throw new Error('AG_GATEWAY_TOKEN must contain at least 16 characters');
+  if (!config.dashboardUser || config.dashboardPassword.length < 16) 
+    throw new Error('Dashboard credentials are required (password at least 16 characters)');
+  for (const value of [config.proxyPort, config.apiPort])
+    if (!Number.isInteger(value) || value < 0 || value > 65535) 
+      throw new Error('Invalid listening port');
+    //设置初始化限流模型 设置网关的限流 时间以及模型窗口还有全局上限
   setRateLimitConfig({ globalMax: config.rateLimitGlobal, providerMax: config.rateLimitProvider, windowMs: config.rateLimitWindow });
-  try { const models = JSON.parse(fs.readFileSync(dataFile('models.json'), 'utf8')); loadContextWindowsFromModels(models._context_windows || {}); } catch { /* optional */ }
+  try { const models = JSON.parse(fs.readFileSync(dataFile('models.json'), 'utf8'));  //utf8文字编码形式进行读取
+    loadContextWindowsFromModels(models._context_windows || {}); } catch { /* optional */ }
   let instance: GatewayInstance;
   const endpoint = http.createServer(async (req, res) => {
     try {

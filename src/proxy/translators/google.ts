@@ -2,8 +2,8 @@
  * Google AI Studio Translator.
  *
  * Google AI Studio speaks Gemini format natively, so request/response
- * translation is a passthrough. The main addition is SSE streaming chunk
- * parsing and proper endpoint URL handling.
+ * translation mostly passes through, with Cloud Code tool-result roles
+ * normalized for native Gemini endpoints.
  */
 
 
@@ -54,7 +54,7 @@ interface GeminiRequestBody {
 // ─── Request Translation (Passthrough) ────────────────────────────────────
 
 /**
- * Google AI Studio uses the same Gemini format — just pass through.
+ * Preserve Gemini payloads while normalizing Cloud Code tool-result turns.
  * The caller handles URL routing (streamGenerateContent vs generateContent).
  */
 export function mapGeminiToGoogle(geminiBody: GeminiRequestBody, _modelName: string): GeminiRequestBody {
@@ -66,6 +66,18 @@ export function mapGeminiToGoogle(geminiBody: GeminiRequestBody, _modelName: str
   delete body.stream;
   delete body.sessionId;
   delete body.conversationId;
+  // Antigravity can label tool execution results as model turns. Native
+  // Gemini endpoints expect those results on the caller's user turn; leaving
+  // them as model turns can reject a continuation after a successful tool.
+  // Only rewrite result-only messages, preserving model calls, signatures,
+  // IDs and the caller's original history (including mixed-content turns).
+  if (body.contents) {
+    body.contents = body.contents.map((content) =>
+      content.role === 'model' && content.parts?.length && content.parts.every((part) => part.functionResponse)
+        ? { ...content, role: 'user' }
+        : content,
+    );
+  }
   return body;
 }
 

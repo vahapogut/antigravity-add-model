@@ -112,7 +112,7 @@ export class ProviderRegistry {
   }
 
   /**
-   * Clear all cached adapters (e.g. after config reload).
+   * Clear all cached adapters (eg. after config reload).
    * Plugins themselves are preserved — only their adapter instances are cleared.
    */
   clearAdapterCache(): void {

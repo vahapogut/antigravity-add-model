@@ -485,6 +485,7 @@ export function createDashboardHandler(options: { replay?: (input: Record<string
     }
 
     // API routes
+    //  获取 Provider 预设目录 Get /api/providers 
     if (url.pathname === '/api/providers' && method === 'GET') {
       jsonResp(res, { providers: BUILTIN_PROVIDERS.map(({ id, name, envKey, baseUrlEnv, baseUrl }) => ({ id, name, envKey, baseUrlEnv, baseUrl })) });
       return;
@@ -857,7 +858,18 @@ export function createDashboardHandler(options: { replay?: (input: Record<string
       jsonResp(res, { ok: true });
       return;
     }
-
+      /**
+       * 整体的调用流程： 
+       * Gateway处理模型请求，requestScore.push(record)
+       * -> db.insertRequesst(...)
+       * ->emit("request",publishRecord)
+       * ->deshboard.ts监听并写入SSE
+       * ->浏览器收到request请求事件
+       *->relocadAll()/renderrequest()
+       *->再次发送GET 请求获得最新的数据
+       *
+       * 后端每一个15秒发送依次心跳防止终端确保连接
+       * **/
     if (url.pathname === '/api/events' && method === 'GET') {
       res.writeHead(200, {
         'content-type': 'text/event-stream',

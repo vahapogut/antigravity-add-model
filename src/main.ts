@@ -59,7 +59,6 @@ if (!app.commandLine.hasSwitch('remote-debugging-port')) {
 }
 
 // ─── Application Lifecycle ─────────────────────────────────────────────────
-
 let pendingDeepLink: string | null = null;
 
 function handleDeepLink(url: string): void {
@@ -107,11 +106,6 @@ app.on('open-url', (event, url) => {
   handleDeepLink(url);
 });
 
-/**
- * App entry point. Runs once Electron has finished initializing.
- * Validates the LS binary, frees the port if needed, spawns the LS,
- * and opens the initial browser window.
- */
 app
   .whenReady()
   .then(async () => {

@@ -1,3 +1,11 @@
+/** 
+ * 多模型服务商网关/路由器的核心调度器
+ *   当上层发起流式对话请求时，它负责决定先试哪个服务商、映射成哪个具体模型名
+ *  出错了是重试还是切换（Failover）、超时如何取消，
+ * 并通过 async *execute 以流式事件（AsyncGenerator）
+ *   把状态和结果推回调用方。
+ * 
+ * **/
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkBlocked } from './blocklist.js';
 import { checkRateLimit, recordRequest } from './rate-limiter.js';
@@ -26,17 +34,15 @@ const DEFAULT_OPTIONS: RouterOptions = { retries: 10, backoffMs: 1000 };
 
 export type ProviderErrorClass = 'retry' | 'failover';
 
-// Matched first: these are always worth backing off and retrying.
-const RETRYABLE_PATTERNS = [/429/, /rate_limit/i, /413/, /Request too large/i, /API error 5\d\d/, /timeout/i, /timed out/i, /fetch failed/i, /ECONN/i, /socket hang up/i, /Too Many Requests/];
-
-// Only reached when nothing retryable matched: the same request can never
-// succeed, so fail over immediately instead of burning latency/quota/money.
-const DETERMINISTIC_PATTERNS = [/API error 400/, /API error 401/, /API error 403/, /API error 404/, /API error 410/, /which this proxy does not support/, /FreeUsageLimitError/];
 
 /**
- * Classify a provider failure as retryable (429/5xx/network — back off and
- * retry) or deterministic (400/401/403/404/410 … — fail over without retrying).
+ *“出错后怎么处理” 分为两类 retry (429 413 5XX) 还有 failover(400 401/402 403) 
+ *然后通过 calssifProviderError进行分流判断错误
  */
+const RETRYABLE_PATTERNS = [/429/, /rate_limit/i, /413/, /Request too large/i, /API error 5\d\d/, /timeout/i, /timed out/i, /fetch failed/i, /ECONN/i, /socket hang up/i, /Too Many Requests/];
+const DETERMINISTIC_PATTERNS = [/API error 400/, /API error 401/, /API error 403/, /API error 404/, /API error 410/, /which this proxy does not support/, /FreeUsageLimitError/];
+
+
 export function classifyProviderError(message: string): ProviderErrorClass {
   const msg = message || '';
   if (RETRYABLE_PATTERNS.some((r) => r.test(msg))) return 'retry';
@@ -44,7 +50,7 @@ export function classifyProviderError(message: string): ProviderErrorClass {
   return 'retry';
 }
 
-/** Account/billing failures need human action in the provider console. */
+/** 识别账号订单地区的错误（eg. 剩余额度不足 账单问题 地区不支持等问题）**/
 export function isAccountFailure(message: string): boolean {
   return /CreditsError|Insufficient balance|billing|RegionError|DataPolicyError|opt in/i.test(message || '');
 }
@@ -74,6 +80,7 @@ export class Router {
     if (options) this.options = { ...this.options, ...options };
   }
 
+  //添加模型以及系统环境的设置
   async *execute(
     providerIds: ProviderId[],
     model: string,
@@ -88,7 +95,7 @@ export class Router {
     const timeoutController = new AbortController();
     const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
 
-    // Combine with client abort signal
+    // Combine with client and server to one sing
     const combinedSignal = signal
       ? AbortSignal.any([signal, timeoutController.signal])
       : timeoutController.signal;
@@ -117,7 +124,7 @@ export class Router {
 
     if (candidates.length === 0) {
       logger.warn(`[router] No providers available for model: ${model}`);
-      yield { type: 'error', content: `No providers available for model: ${model}`, provider: '', resolvedModel: model };
+      yield { type: 'error', content: `NO mobels can be utlize: ${model}`, provider: '', resolvedModel: model };
       return;
     }
 
@@ -150,14 +157,16 @@ export class Router {
 
         // Only run the complex resolution when using the primary (first) model.
         // Fallback models are already provider-specific strings from the config.
+        // create a modelIndex to index the different available models 
         if (modelIdx === 0) {
+       // Sort by primaryResolved priority; exact match on the short name after  the "model/" world. 163-179
           const primaryResolved = this.modelResolver.resolve(model, providerId);
           if (primaryResolved && primaryResolved !== model) {
             resolvedModel = primaryResolved;
           } else {
             const providerMap = this.modelResolver.getProviderMap();
             const short = model.replace(/^models\//, '');
-            const explicitMapping = providerMap[model]?.[providerId]
+            const explicitMapping = providerMap[model]?.[providerId]  //the explict Mapp model name 
               || providerMap[short]?.[providerId];
             if (explicitMapping) {
               resolvedModel = Array.isArray(explicitMapping) ? explicitMapping[0] : explicitMapping;
@@ -169,7 +178,8 @@ export class Router {
                   parentKey = key;
                   break;
                 }
-              }
+              }  
+                // do the implicit mapp models name that called parentMapping models 
               const parentMapping = parentKey ? providerMap[parentKey]?.[providerId] : undefined;
               if (parentMapping) {
                 resolvedModel = Array.isArray(parentMapping) ? parentMapping[0] : parentMapping;
@@ -183,8 +193,10 @@ export class Router {
               }
             }
           }
-        }
-
+        }   
+            
+        //mark current utlizing model and differentiate service is fallback model 
+        // but require the primary model 
         const isFallbackModel = modelIdx > 0;
         if (isFallbackModel) {
           logger.info(`[router] ${providerId} trying fallback model ${modelIdx + 1}/${fallbackModels.length}: ${resolvedModel}`);
@@ -219,10 +231,10 @@ export class Router {
 
             // Deterministic failures (400/401/403/404/410 …) can never succeed
             // on retry. Account-wide failures skip the provider's remaining
-            // models too; model-specific ones advance to the next fallback model.
+            // model-specific ones advance to the next fallback model.
             if (classifyProviderError(err.message) === 'failover') {
               if (isAccountFailure(err.message)) {
-                logger.error(`[router] ${providerId} account/billing failure (check console billing or usage limits) — failing over without retry: ${err.message}`);
+                logger.error(`[router] ${providerId} account/billing failure .plese,check console billing or usage limits — failing over without retry: ${err.message}`);
                 providerFullyFailed = true;
               } else {
                 logger.warn(`[router] ${providerId} model ${resolvedModel} deterministic failure — failing over without retry: ${err.message}`);
@@ -265,10 +277,9 @@ export class Router {
 
     // Second pass (A6): the first-pass candidate failed.
     // Fall back to remaining providers in the priority chain (excluding ones we already tried).
-    //
     // In per-model-per-provider mode with no per-model config, `tried` contains
     // just the default provider, so `fallback` becomes the rest of the priority chain.
-    // If you want to disable the global fallback (strict whitelist), set
+    // If you want to disable the global fallback ,set
     // DISABLE_GLOBAL_FALLBACK=1 in the environment.
     const fallback = providerIds.filter(id => !tried.has(id) && this.adapters.has(id));
     if (fallback.length > 0) {
