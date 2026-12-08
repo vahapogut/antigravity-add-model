@@ -50,7 +50,7 @@ that Linux build, and live use confirmed that the native picker lists the
 proxy's models, that selecting one works, and that a chat turn returns a
 streamed reply. A build with different launcher code is still refused without
 changing files.
-Install the IDE edition from the [official download page](https://antigravity.google/download).
+IDE **2.10.0** (Windows build, commit `e7125479`) keeps the 2.9.0 launcher environment literal, so the same `CLOUD_CODE_URL` injection applies; its `out/main.js` still reads `jetski.cloudCodeUrl` in `getBaseUrl`. Preflight accepts it only when the launcher anchor occurs exactly once, and it was exercised live on an installed Windows build. Install the IDE edition from the [official download page](https://antigravity.google/download).
 
 ## Check, configure and launch
 
