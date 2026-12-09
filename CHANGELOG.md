@@ -16,10 +16,6 @@ Release history preserved from the project README. Historical entries describe t
 - With a `SessionStart` hook configured, every subagent routed to a custom model failed with HTTP 409 ("A subagent routing marker must belong to the initial child prompt"), because the hook's injected message came before the child's prompt. Leading hook messages are now skipped when looking for the initial prompt; markers in later messages are still rejected (#95).
 - Tool arguments that a custom model sends as a JSON string where the tool expects an object, most often `call_mcp_tool`'s `Arguments`, are parsed into an object. Parameters declared as strings, arrays and malformed JSON are left as they are (#96).
 
-### Unreleased — terms of service note
-
-- README: a note near the top says the addon is unofficial, what it changes in Antigravity's traffic (native requests forwarded with the Antigravity sign-in, the model list changed, the optional account pool calling Cloud Code itself), and that Google's terms may not allow this (#93).
-
 ### Unreleased — /btw after subagents
 
 - `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
