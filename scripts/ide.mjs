@@ -30,6 +30,9 @@ const HUB_ENDPOINT_RELEASES = new Map([
   ['71bedb45923debaf49871bdcb7c7d3a47918e247', '2.7.0'],
   // Linux build of 2.9.0, which keeps the hub contract but rewrites the launcher environment literal.
   ['021820754b38bd33967f549fa46e3962c493e320', '2.9.0'],
+  // Windows build of 2.10.0 reported here: the hub keeps the 2.9.0 environment literal and
+  // out/main.js still reads jetski.cloudCodeUrl in getBaseUrl (verified on the installed build).
+  ['e712547946e22d9e25f4b8d2c262da5f6862ac8b', '2.10.0'],
 ]);
 const HUB_ENV_ANCHOR = 'AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};';
 const HUB_CLOUD_CODE_MARKER = 'agyCloudCodeUrl';
