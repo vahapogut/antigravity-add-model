@@ -264,5 +264,8 @@ Discovery does not generate an answer or exercise tools. Save a small selection
 and try the workflow you need. If discovery is unavailable, enter **Provider
 model ID** manually. Use **Advanced settings** for supported limits and request
 options; a capability override cannot enable a feature the upstream model lacks.
-The integrations above use Chat Completions; provider features that require a
-different API, such as Responses-only tools, are not enabled by adding a preset.
+The integrations above use Chat Completions. For an endpoint that only offers the
+OpenAI Responses API, choose **API format → OpenAI Responses**: requests go to
+`/responses`, carry the whole conversation and send `store: false` (override it
+with `store` in `extraBody`). Only function tools are translated; built-in
+Responses tools such as web search are not enabled.

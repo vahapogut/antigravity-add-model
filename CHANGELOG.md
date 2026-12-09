@@ -2,6 +2,14 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — OpenAI Responses API format
+
+- New API format `responses` (**OpenAI Responses** in the model dialog) for endpoints that only offer the Responses API. Requests go to `/responses` and carry the whole conversation; text, reasoning summaries, function calls, usage and streaming are translated to the native format. Requests send `store: false`, because the Responses API otherwise keeps responses on the provider side while Chat Completions does not; set `store` in `extraBody` to change it. Only function tools are translated (#101).
+
+### Unreleased — IDE 2.10.0 hub launcher
+
+- Windows Antigravity IDE 2.10.0 (commit `e7125479`) keeps the 2.9.0 launcher environment literal and its `out/main.js` still reads `jetski.cloudCodeUrl` in `getBaseUrl`. Preflight accepts the release through the same single-anchor check, so `ide:apply` re-injects `CLOUD_CODE_URL` instead of failing with `UNSUPPORTED_IDE`. `ide:check` and `ide:apply` were run against an installed Windows build (#102, #104).
+
 ### Unreleased — subagents from Gemini parents, SessionStart hooks, stringified tool arguments
 
 - A custom model started as a subagent from a built-in Gemini parent failed with "The latest turn, system instructions and tools exceed the configured contextWindow" while the same model worked as its own subagent. Antigravity builds that child request for the parent's model, so it asked for Gemini's output limit (about 65k tokens), and the proxy reserved all of it out of the custom model's `contextWindow` and sent it as the provider's output limit. That request limit is now capped at the output limit advertised for the custom model; a saved `maxOutputTokens` still wins. The error now also gives the estimate and the room left (#98).

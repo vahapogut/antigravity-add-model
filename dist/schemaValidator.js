@@ -135,8 +135,8 @@ function validateCustomModel(model) {
     if (m.allowUnauthorized !== undefined && typeof m.allowUnauthorized !== 'boolean') {
         return { valid: false, error: 'allowUnauthorized must be a boolean' };
     }
-    if (m.apiFormat !== undefined && !['openai', 'anthropic', 'google'].includes(m.apiFormat)) {
-        return { valid: false, error: 'apiFormat must be openai, anthropic or google' };
+    if (m.apiFormat !== undefined && !['openai', 'responses', 'anthropic', 'google'].includes(m.apiFormat)) {
+        return { valid: false, error: 'apiFormat must be openai, responses, anthropic or google' };
     }
     if (m.provider === 'google-cloudcode' && m.apiFormat !== undefined && m.apiFormat !== 'google')
         return { valid: false, error: 'Google Cloud Code requires the google API format' };
@@ -216,7 +216,7 @@ function validateCustomModel(model) {
     if (m.extraBody !== undefined) {
         if (!m.extraBody || typeof m.extraBody !== 'object' || Array.isArray(m.extraBody))
             return { valid: false, error: 'extraBody must be an object' };
-        const reserved = ['model', 'messages', 'contents', 'system', 'systemInstruction', 'tools', 'stream'];
+        const reserved = ['model', 'messages', 'input', 'instructions', 'contents', 'system', 'systemInstruction', 'tools', 'stream'];
         for (const key of Object.keys(m.extraBody)) {
             if (reserved.includes(key))
                 return { valid: false, error: `extraBody cannot override ${key}` };

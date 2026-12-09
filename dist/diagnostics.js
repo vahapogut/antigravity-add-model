@@ -47,6 +47,12 @@ function beginDiagnosticRequest(input) {
                 update('outputTokens', u.completion_tokens);
                 update('cachedTokens', object(u.prompt_tokens_details).cached_tokens);
             }
+            else if (format === 'responses') {
+                const u = object(data.usage);
+                update('inputTokens', u.input_tokens);
+                update('outputTokens', u.output_tokens);
+                update('cachedTokens', object(u.input_tokens_details).cached_tokens);
+            }
             else if (format === 'anthropic') {
                 const u = object(data.usage || object(data.message).usage);
                 const uncached = count(u.input_tokens);

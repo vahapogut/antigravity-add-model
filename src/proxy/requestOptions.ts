@@ -103,6 +103,8 @@ function applyCompactionEffort(
       result.reasoning =
         effort === 'none' ? { ...reasoning, effort: 'none', enabled: false } : { ...reasoning, effort, enabled: true };
     else result.reasoning_effort = effort;
+  } else if (format === 'responses') {
+    result.reasoning = { ...reasoning, effort };
   } else if (format === 'anthropic') {
     if (effort === 'none') result.thinking = { type: 'disabled' };
     else {
@@ -243,7 +245,17 @@ export function applyRequestOptions(
   compactionEffort?: CompactionEffort,
 ): Record<string, unknown> {
   const result = { ...payload };
-  const reserved = new Set(['model', 'messages', 'contents', 'system', 'systemInstruction', 'tools', 'stream']);
+  const reserved = new Set([
+    'model',
+    'messages',
+    'input',
+    'instructions',
+    'contents',
+    'system',
+    'systemInstruction',
+    'tools',
+    'stream',
+  ]);
   for (const [key, value] of Object.entries(model.extraBody || {})) {
     if (reserved.has(key)) throw new Error(`extraBody cannot override ${key}`);
     result[key] = value;
@@ -255,6 +267,18 @@ export function applyRequestOptions(
     if (compactionEffort === undefined && model.thinkingBudget !== undefined)
       generation.thinkingConfig = { thinkingBudget: model.thinkingBudget };
     result.generationConfig = generation;
+  } else if (format === 'responses') {
+    result.stream = stream;
+    delete result.max_tokens;
+    delete result.max_completion_tokens;
+    if (model.maxOutputTokens !== undefined) result.max_output_tokens = model.maxOutputTokens;
+    if (compactionEffort === undefined && model.reasoningEffort !== undefined) {
+      const reasoning =
+        result.reasoning && typeof result.reasoning === 'object' && !Array.isArray(result.reasoning)
+          ? { ...(result.reasoning as Record<string, unknown>) }
+          : {};
+      result.reasoning = { ...reasoning, effort: model.reasoningEffort };
+    }
   } else {
     result.stream = stream;
     if (model.maxOutputTokens !== undefined) {

@@ -51,6 +51,7 @@ export const REQUIRED_BUILD_FILES = [
   'proxy/requestOptions.js',
   'proxy/circuitBreaker.js',
   'proxy/translators/openai.js',
+  'proxy/translators/responses.js',
   'proxy/translators/anthropic.js',
   'proxy/translators/google.js',
   'proxy/translators/ollama.js',
