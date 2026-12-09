@@ -30,6 +30,7 @@ export interface ResponsesRequestBody {
   max_output_tokens?: number;
   tools?: Record<string, unknown>[];
   stream?: boolean;
+  store?: boolean;
   reasoning?: { effort?: string; [key: string]: unknown };
 }
 
@@ -99,6 +100,9 @@ export function mapGeminiToResponses(
   return {
     model: chat.model,
     input,
+    // The Responses API stores responses unless told otherwise; Chat Completions does not.
+    // The request already carries the whole history, so nothing needs to be stored.
+    store: false,
     ...(instructions ? { instructions } : {}),
     ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}),
     ...(chat.tools?.length

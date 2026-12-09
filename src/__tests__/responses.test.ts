@@ -6,6 +6,7 @@ import {
   toResponsesInput,
 } from '../proxy/translators/responses';
 import { activeStreamContexts } from '../proxy/shared';
+import { applyRequestOptions } from '../proxy/requestOptions';
 
 afterEach(() => activeStreamContexts.clear());
 
@@ -122,5 +123,22 @@ describe('OpenAI Responses translator', () => {
         parts: [expect.objectContaining({ functionCall: { id: 'call-3', name: 'lookup', args: { key: 'c' } } })],
       },
     });
+  });
+});
+
+describe('Responses API storage', () => {
+  it('asks the provider not to store responses unless extraBody says otherwise', () => {
+    const body = { contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] };
+    expect(mapGeminiToResponses(body, 'gpt-test')).toMatchObject({ store: false });
+    const model = { name: 'models/r', provider: 'custom', apiUrl: '', apiKey: '' } as never;
+    const sent = applyRequestOptions(mapGeminiToResponses(body, 'gpt-test') as never, model, 'responses', true);
+    expect(sent.store).toBe(false);
+    const stored = applyRequestOptions(
+      mapGeminiToResponses(body, 'gpt-test') as never,
+      { ...(model as object), extraBody: { store: true } } as never,
+      'responses',
+      true,
+    );
+    expect(stored.store).toBe(true);
   });
 });

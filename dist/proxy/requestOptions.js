@@ -89,6 +89,9 @@ function applyCompactionEffort(result, model, format, effort) {
         else
             result.reasoning_effort = effort;
     }
+    else if (format === 'responses') {
+        result.reasoning = { ...reasoning, effort };
+    }
     else if (format === 'anthropic') {
         if (effort === 'none')
             result.thinking = { type: 'disabled' };
@@ -215,7 +218,17 @@ function trimContext(body, contextWindow, maxOutputTokens = 0) {
 }
 function applyRequestOptions(payload, model, format, stream, compactionEffort) {
     const result = { ...payload };
-    const reserved = new Set(['model', 'messages', 'contents', 'system', 'systemInstruction', 'tools', 'stream']);
+    const reserved = new Set([
+        'model',
+        'messages',
+        'input',
+        'instructions',
+        'contents',
+        'system',
+        'systemInstruction',
+        'tools',
+        'stream',
+    ]);
     for (const [key, value] of Object.entries(model.extraBody || {})) {
         if (reserved.has(key))
             throw new Error(`extraBody cannot override ${key}`);
@@ -229,6 +242,19 @@ function applyRequestOptions(payload, model, format, stream, compactionEffort) {
         if (compactionEffort === undefined && model.thinkingBudget !== undefined)
             generation.thinkingConfig = { thinkingBudget: model.thinkingBudget };
         result.generationConfig = generation;
+    }
+    else if (format === 'responses') {
+        result.stream = stream;
+        delete result.max_tokens;
+        delete result.max_completion_tokens;
+        if (model.maxOutputTokens !== undefined)
+            result.max_output_tokens = model.maxOutputTokens;
+        if (compactionEffort === undefined && model.reasoningEffort !== undefined) {
+            const reasoning = result.reasoning && typeof result.reasoning === 'object' && !Array.isArray(result.reasoning)
+                ? { ...result.reasoning }
+                : {};
+            result.reasoning = { ...reasoning, effort: model.reasoningEffort };
+        }
     }
     else {
         result.stream = stream;

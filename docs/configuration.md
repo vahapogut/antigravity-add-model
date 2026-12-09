@@ -114,7 +114,7 @@ are supported in configuration but do not have a separate editor control.
 | `name` | Unique saved identifier, normally `models/<name>`; used by fallback references. |
 | `displayName`, `description` | Display label and optional description. |
 | `provider` | Preset ID from [providers.ts](../src/providers.ts), including `custom` and `google-cloudcode`. |
-| `apiFormat` | `openai`, `anthropic`, or `google`; determines wire format independently of the preset name. Cloud Code requires `google`. |
+| `apiFormat` | `openai`, `responses`, `anthropic`, or `google`; determines wire format independently of the preset name. `responses` is the OpenAI Responses API (`/responses`); its requests carry the whole conversation and `store: false`, which `extraBody` can override. Cloud Code requires `google`. |
 | `apiUrl`, `externalModelName` | HTTP(S) endpoint and exact upstream model ID. Do not embed credentials in URLs. |
 | `apiKey` | Provider key; empty for a local endpoint without authentication. Saved values are masked. |
 | `enabled` | Defaults to enabled; disabled models stay saved but leave the custom picker and fallback chain. |

@@ -1179,6 +1179,7 @@ window.addEventListener('DOMContentLoaded', () => {
             updateOpencodeAuth();
             const apiFormat = selectField(body, 'API format', 'agy-api-format', [
                 ['openai', 'OpenAI compatible'],
+                ['responses', 'OpenAI Responses'],
                 ['anthropic', 'Anthropic Messages'],
                 ['google', 'Google Gemini'],
             ], existing?.apiFormat || preset().apiFormat);
