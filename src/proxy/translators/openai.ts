@@ -43,7 +43,7 @@ interface GeminiParameters {
   properties?: Record<string, unknown>;
 }
 
-interface OpenAITool {
+export interface OpenAITool {
   type: 'function';
   function: {
     name: string;
@@ -80,7 +80,7 @@ interface GeminiFunctionResponse {
   parts?: GeminiPart[];
 }
 
-interface GeminiRequestBody {
+export interface GeminiRequestBody {
   systemInstruction?: { parts: GeminiPart[] };
   contents?: GeminiContent[];
   tools?: GeminiTool[];
@@ -90,9 +90,9 @@ interface GeminiRequestBody {
   };
 }
 
-type OpenAIContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+export type OpenAIContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 
-interface OpenAIMessage {
+export interface OpenAIMessage {
   role: string;
   content: string | OpenAIContentPart[] | null;
   tool_calls?: OpenAIToolCall[];
@@ -100,7 +100,7 @@ interface OpenAIMessage {
   reasoning_content?: string;
 }
 
-interface OpenAIToolCall {
+export interface OpenAIToolCall {
   id: string;
   type: 'function';
   function: {
@@ -109,7 +109,7 @@ interface OpenAIToolCall {
   };
 }
 
-interface OpenAIRequestBody {
+export interface OpenAIRequestBody {
   model: string;
   messages: OpenAIMessage[];
   temperature?: number;
@@ -119,7 +119,7 @@ interface OpenAIRequestBody {
   stream?: boolean;
 }
 
-interface OpenAIResponse {
+export interface OpenAIResponse {
   choices?: OpenAIChoice[];
   usage?: {
     prompt_tokens: number;
@@ -153,12 +153,12 @@ interface OpenAIToolCallDelta {
   };
 }
 
-interface GeminiGenerateContentResponse {
+export interface GeminiGenerateContentResponse {
   candidates: GeminiCandidate[];
   usageMetadata?: GeminiUsageMetadata;
 }
 
-interface GeminiCandidate {
+export interface GeminiCandidate {
   content: {
     parts: GeminiPart[];
     role: string;
