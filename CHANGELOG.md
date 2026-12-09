@@ -2,7 +2,11 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
-### Unreleased - IDE 2.10.0 hub launcher
+### Unreleased — OpenAI Responses API format
+
+- New API format `responses` (**OpenAI Responses** in the model dialog) for endpoints that only offer the Responses API. Requests go to `/responses` and carry the whole conversation; text, reasoning summaries, function calls, usage and streaming are translated to the native format. Requests send `store: false`, because the Responses API otherwise keeps responses on the provider side while Chat Completions does not; set `store` in `extraBody` to change it. Only function tools are translated (#101).
+
+### Unreleased — IDE 2.10.0 hub launcher
 
 - Windows Antigravity IDE 2.10.0 (commit `e7125479`) keeps the 2.9.0 launcher environment literal and its `out/main.js` still reads `jetski.cloudCodeUrl` in `getBaseUrl`. Preflight accepts the release through the same single-anchor check, so `ide:apply` re-injects `CLOUD_CODE_URL` instead of failing with `UNSUPPORTED_IDE`. `ide:check` and `ide:apply` were run against an installed Windows build (#102, #104).
 
