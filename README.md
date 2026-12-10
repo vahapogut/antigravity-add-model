@@ -34,6 +34,9 @@ Add external API providers and local models alongside Antigravity's built-in mod
 > [!IMPORTANT]
 > The **standalone Electron desktop agent** uses the additive installer below. The separate **VS Code-based Antigravity IDE** uses its own [settings adapter and local web manager](docs/ide.md). Windows IDE **2.5.5** sign-in, native model selection and streamed chat were verified with a local OpenAI-compatible provider; see the [validation results](docs/ide.md#validation-boundary). Custom-model routing applies to local sessions; the vendor's WSL routing is preserved. Check [compatibility](docs/compatibility.md) before installing.
 
+> [!WARNING]
+> **Terms of service and risk.** This is an unofficial addon, not affiliated with or endorsed by Google. It changes how Antigravity runs: Antigravity's Cloud Code traffic goes through a local proxy, which forwards native Google model requests with your Antigravity sign-in and changes the model list Antigravity receives. The optional Google account pool also signs in and calls Cloud Code from the addon itself. Google's terms for Antigravity may not allow this, and Google may suspend Antigravity access for accounts that use it. Read the current terms and decide for yourself; you use the addon at your own risk.
+
 ## Quick links
 
 | Get started | Configure and connect | Help and project |
