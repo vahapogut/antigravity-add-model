@@ -31,6 +31,8 @@
 
 Add external API providers and local models alongside Antigravity's built-in models. Configure them in Settings, switch models from the chat picker, and optionally route requests through a gateway with history, fallback providers, and a browser dashboard.
 
+Also interested in Claude? Explore [Claude Desktop & Claude Code CLI Custom Model Enabler](https://github.com/vahapogut/claude-add-model), the sister project for custom models in Claude Desktop and Claude Code CLI.
+
 > [!IMPORTANT]
 > The **standalone Electron desktop agent** uses the additive installer below. The separate **VS Code-based Antigravity IDE** uses its own [settings adapter and local web manager](docs/ide.md). Windows IDE **2.5.5** sign-in, native model selection and streamed chat were verified with a local OpenAI-compatible provider; see the [validation results](docs/ide.md#validation-boundary). Custom-model routing applies to local sessions; the vendor's WSL routing is preserved. Check [compatibility](docs/compatibility.md) before installing.
 

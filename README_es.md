@@ -29,6 +29,8 @@
 
 Añade API externas y modelos locales junto a los modelos integrados de Antigravity. Configúralos en el administrador de modelos y selecciónalos al conversar. La pasarela opcional añade enrutamiento centralizado, historial y un panel web.
 
+¿También usas Claude? Descubre [Claude Desktop & Claude Code CLI Custom Model Enabler](https://github.com/vahapogut/claude-add-model), el proyecto hermano para usar modelos personalizados en Claude Desktop y Claude Code CLI.
+
 Esta es una guía resumida en español. Las guías técnicas enlazadas están en **inglés**; los nombres de botones y opciones se mantienen como aparecen en la interfaz.
 
 > [!IMPORTANT]
