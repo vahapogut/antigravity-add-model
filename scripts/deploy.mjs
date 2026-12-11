@@ -343,11 +343,20 @@ export function preflight(options = {}) {
       vendorFiles = locations(verifyBackup(state));
       info = inspectArchive(vendorFiles.archive);
     }
-    runtimePatch = planRuntimePatch(
-      (name) => extractFile(vendorFiles.archive, name),
-      (name) => fs.readFileSync(path.join(dist, name)),
-      options.userDataDir,
-    );
+    try {
+      runtimePatch = planRuntimePatch(
+        (name) => extractFile(vendorFiles.archive, name),
+        (name) => fs.readFileSync(path.join(dist, name)),
+        options.userDataDir,
+      );
+    } catch (error) {
+      // Restore data is per user: an app patched through sudo has it in root's home.
+      if (!state && error.code === 'UNSUPPORTED_RUNTIME' && error.message.includes('already patched'))
+        error.message +=
+          ` No restore data for this installation was found in ${stateDirectory(resources, options)}.` +
+          ` If another account patched it (a sudo run usually keeps it in root's home), run the installer the same way, or set ${STATE_HOME_ENV} to the directory that run used.`;
+      throw error;
+    }
   }
   const plan = options.restore ? null : binaryPlan(resources, options.patchLanguageServer);
   if (options.restore && (!state || !equal(state.patched, current))) {

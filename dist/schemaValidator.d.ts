@@ -1,15 +1,3 @@
-/**
- * Schema Validator Module for Antigravity Proxy
- *
- * Validates API response schemas and data integrity for:
- * - Gemini GenerateContentResponse format
- * - Custom model configuration objects
- * - Streaming chunk structure
- *
- * This module provides runtime validation to catch malformed
- * responses before they reach the frontend, improving stability
- * and preventing cryptic UI errors.
- */
 interface ValidationResult {
     valid: boolean;
     error?: string;

@@ -2,6 +2,15 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Effort groups
+
+- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups) (#106).
+
+### Unreleased — Linux restore data under sudo, test logs
+
+- On Linux, a system-wide installation such as `/opt/antigravity` is patched through `sudo`, so its restore data goes to root's home. A later run as the user found none and only reported that the app was already patched. The error now names the directory it searched and points to running the installer the same way or setting `ANTIGRAVITY_ADDON_STATE_DIR`; [compatibility](docs/compatibility.md) describes the `sudo` case (#112).
+- The test suite no longer writes to the real Antigravity log. Outside Electron, `electron-log` used `~/.config/Antigravity/logs/main.log`, so fixture requests and a simulated "Port N is occupied" startup failure from `standalone-service.test.ts` appeared in the user's log. Tests now log to their temporary state directory (#112).
+
 ### Unreleased — OpenAI Responses API format
 
 - New API format `responses` (**OpenAI Responses** in the model dialog) for endpoints that only offer the Responses API. Requests go to `/responses` and carry the whole conversation; text, reasoning summaries, function calls, usage and streaming are translated to the native format. Requests send `store: false`, because the Responses API otherwise keeps responses on the provider side while Chat Completions does not; set `store` in `extraBody` to change it. Only function tools are translated (#101).

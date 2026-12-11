@@ -22,6 +22,8 @@ export interface CustomModel {
     apiFormat?: import('./providers').ApiFormat;
     fallbackModels?: string[];
     reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    /** Groups this entry with its siblings into one picker row that has a native Thinking effort submenu. */
+    effortGroup?: import('./proxy/modelCatalog').EffortGroup;
     compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
     compactionThresholdPercent?: number;
     thinkingBudget?: number;
