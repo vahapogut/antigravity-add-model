@@ -1,4 +1,13 @@
 "use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.validateCandidate = validateCandidate;
+exports.validateGenerateContentResponse = validateGenerateContentResponse;
+exports.validateCloudCodeEnvelope = validateCloudCodeEnvelope;
+exports.validateCustomModel = validateCustomModel;
+exports.validateCustomModels = validateCustomModels;
+exports.validateGenerateContentRequest = validateGenerateContentRequest;
+exports.validateOpenAiChunk = validateOpenAiChunk;
+exports.validateAnthropicEvent = validateAnthropicEvent;
 /**
  * Schema Validator Module for Antigravity Proxy
  *
@@ -11,15 +20,7 @@
  * responses before they reach the frontend, improving stability
  * and preventing cryptic UI errors.
  */
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.validateCandidate = validateCandidate;
-exports.validateGenerateContentResponse = validateGenerateContentResponse;
-exports.validateCloudCodeEnvelope = validateCloudCodeEnvelope;
-exports.validateCustomModel = validateCustomModel;
-exports.validateCustomModels = validateCustomModels;
-exports.validateGenerateContentRequest = validateGenerateContentRequest;
-exports.validateOpenAiChunk = validateOpenAiChunk;
-exports.validateAnthropicEvent = validateAnthropicEvent;
+const modelCatalog_1 = require("./proxy/modelCatalog");
 const providers_1 = require("./providers");
 const modelUtils_1 = require("./proxy/modelUtils");
 /**
@@ -288,6 +289,9 @@ function validateCustomModels(models) {
             return { valid: false, error: `Model[${i}]: ${result.error}` };
         }
     }
+    const conflict = (0, modelCatalog_1.effortGroupConflicts)(models)[0];
+    if (conflict)
+        return { valid: false, error: conflict.error };
     return { valid: true };
 }
 /**

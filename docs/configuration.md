@@ -194,7 +194,8 @@ Native Gemini models appear as one picker row with a **Thinking effort** submenu
 ]
 ```
 
-- `id` is a lowercase slug (`a-z`, `0-9`, `-`). Each entry's catalog ID becomes `<id>-<suffix>`.
+- `id` is a lowercase slug (`a-z`, `0-9`, `-`). The row's `groupedModels` key is `custom-<id>` and each entry's catalog ID is `custom-<id>-<suffix>`, so a group can never replace a native model or native group.
+- Two models with the same `id` and `suffix`, or a group ID that equals another custom model's catalog ID, are rejected when you save or import. If `custom_models.json` is edited by hand into that state, the proxy logs a warning and shows the affected models as separate rows without the group.
 - `suffix` is `low`, `medium`, `high` or `xhigh`. The submenu lists levels in that order.
 - `displayName` is the row label. `label` is the submenu text for this level.
 - The proxy advertises each entry with the native `thinkingLevel` (low 1, medium 2, high 3, xhigh 100) and adds the group to the catalog's `groupedModels`, next to the native groups.

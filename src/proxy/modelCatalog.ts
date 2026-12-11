@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 /** One effort level of a model that the picker shows as a single row with a "Thinking effort" submenu. */
 export interface EffortGroup {
-  /** Lowercase slug of the whole group; catalog entries use `${id}-${suffix}`. */
+  /** Lowercase slug of the whole group; the row is `custom-${id}` and entries are `custom-${id}-${suffix}`. */
   id: string;
   /** Row label in the picker. */
   displayName: string;
@@ -29,13 +29,45 @@ export function legacyModelSlug(model: CatalogIdentity): string {
 export function localModelSlug(model: CatalogIdentity): string {
   return `custom-${slugPart(model.name)}-${createHash('sha256').update(model.name).digest('hex').slice(0, 12)}`;
 }
+/** Picker row key of an effort group. The `custom-` prefix keeps it apart from native IDs. */
+export const effortGroupKey = (group: EffortGroup) => `custom-${group.id}`;
+/** Catalog ID of one effort level inside a group. */
+export const effortEntryId = (group: EffortGroup) => `${effortGroupKey(group)}-${group.suffix}`;
+const effortGroupIds = (models: CatalogIdentity[]) =>
+  new Set(models.flatMap((item) => (item.effortGroup ? [effortGroupKey(item.effortGroup), effortEntryId(item.effortGroup)] : [])));
 export function catalogModelSlug(model: CatalogIdentity, models: CatalogIdentity[]): string {
-  if (model.effortGroup) return `${model.effortGroup.id}-${model.effortGroup.suffix}`;
+  if (model.effortGroup) return effortEntryId(model.effortGroup);
   const legacy = legacyModelSlug(model);
-  return models.filter((item) => legacyModelSlug(item) === legacy).length === 1 &&
+  return models.filter((item) => !item.effortGroup && legacyModelSlug(item) === legacy).length === 1 &&
+    !effortGroupIds(models).has(legacy) &&
     !models.some((item) => item.name !== model.name && localModelSlug(item) === legacy)
     ? legacy
     : localModelSlug(model);
+}
+/**
+ * Effort-group IDs that two saved models would share, or that equal another model's catalog ID.
+ * Each conflict names the models involved so callers can reject the list or drop those groups.
+ */
+export function effortGroupConflicts(models: CatalogIdentity[]): { names: string[]; error: string }[] {
+  const conflicts: { names: string[]; error: string }[] = [];
+  const owners = new Map<string, string[]>();
+  for (const model of models) {
+    if (model.effortGroup) owners.set(effortEntryId(model.effortGroup), [...(owners.get(effortEntryId(model.effortGroup)) || []), model.name]);
+  }
+  for (const [id, names] of owners) {
+    if (names.length > 1) conflicts.push({ names, error: `effortGroup ${id} is used by more than one model: ${names.join(', ')}` });
+  }
+  for (const model of models) {
+    if (!model.effortGroup) continue;
+    const ids = [effortGroupKey(model.effortGroup), effortEntryId(model.effortGroup)];
+    const other = models.find(
+      (item) =>
+        item.name !== model.name &&
+        (ids.includes(localModelSlug(item)) || (!item.effortGroup && ids.includes(legacyModelSlug(item)))),
+    );
+    if (other) conflicts.push({ names: [model.name], error: `effortGroup ${ids[1]} of ${model.name} equals the catalog ID of ${other.name}` });
+  }
+  return conflicts;
 }
 export function matchesModelSlug(model: CatalogIdentity, value: string, models: CatalogIdentity[]): boolean {
   const id = value.replace(/^models\//, '');
@@ -233,7 +265,7 @@ export function withEffortGroups(catalog: Record<string, unknown>, models: Catal
   for (const model of models) {
     const group = model.effortGroup;
     if (!group) continue;
-    const entry = (groups[group.id] ??= { displayName: group.displayName, supportedThinkingLevels: [] });
+    const entry = (groups[effortGroupKey(group)] ??= { displayName: group.displayName, supportedThinkingLevels: [] });
     entry.supportedThinkingLevels.push({ thinkingSuffix: group.suffix, thinkingDisplayName: group.label });
   }
   const order = Object.keys(EFFORT_THINKING_LEVEL);

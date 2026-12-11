@@ -10,6 +10,7 @@
  * responses before they reach the frontend, improving stability
  * and preventing cryptic UI errors.
  */
+import { effortGroupConflicts, type CatalogIdentity } from './proxy/modelCatalog';
 
 import { PROVIDERS, workersAiAccountPath } from './providers';
 import { COMPACTION_TOKEN_RESERVE, NATIVE_DEFAULT_CHECKPOINT_THRESHOLD, detectModelCapabilities } from './proxy/modelUtils';
@@ -281,6 +282,8 @@ export function validateCustomModels(models: unknown): ValidationResult {
       return { valid: false, error: `Model[${i}]: ${result.error}` };
     }
   }
+  const conflict = effortGroupConflicts(models as CatalogIdentity[])[0];
+  if (conflict) return { valid: false, error: conflict.error };
   return { valid: true };
 }
 

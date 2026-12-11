@@ -27,7 +27,7 @@ Release history preserved from the project README. Historical entries describe t
 
 ### Unreleased — Effort groups
 
-- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. See [Effort groups](docs/configuration.md#effort-groups).
+- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups).
 
 ### Unreleased — Orchestrator and Executor dropdowns (opt-in)
 

@@ -397,6 +397,12 @@ function loadCustomModels() {
                 electron_log_1.default.warn(`[Proxy] Skipping invalid model at index ${i}: ${validation.error}`);
             }
         }
+        for (const conflict of (0, modelCatalog_1.effortGroupConflicts)(validModels)) {
+            electron_log_1.default.warn(`[Proxy] ${conflict.error}; showing these models without the effort group`);
+            for (const model of validModels)
+                if (conflict.names.includes(model.name))
+                    delete model.effortGroup;
+        }
         if (validModels.length < decrypted.length) {
             electron_log_1.default.info(`[Proxy] Loaded ${validModels.length}/${decrypted.length} valid models (${decrypted.length - validModels.length} skipped)`);
         }

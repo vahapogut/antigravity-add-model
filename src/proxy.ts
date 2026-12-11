@@ -140,6 +140,7 @@ import {
   catalogModelSlug,
   catalogDisplayNames,
   EFFORT_THINKING_LEVEL,
+  effortGroupConflicts,
   withEffortGroups,
   fallbackModelDisplayName,
   localModelSlug,
@@ -500,6 +501,10 @@ export function loadCustomModels(): CustomModel[] {
       } else {
         log.warn(`[Proxy] Skipping invalid model at index ${i}: ${validation.error}`);
       }
+    }
+    for (const conflict of effortGroupConflicts(validModels)) {
+      log.warn(`[Proxy] ${conflict.error}; showing these models without the effort group`);
+      for (const model of validModels) if (conflict.names.includes(model.name)) delete model.effortGroup;
     }
     if (validModels.length < decrypted.length) {
       log.info(
