@@ -1078,6 +1078,40 @@ describe('real upstream HTTP routing', () => {
     expect(attempts).toBe(1);
   });
 
+  it('lets a stream that keeps sending output run past the per-attempt timeout', async () => {
+    let attempts = 0;
+    const upstream = await serve((_req, res) => {
+      attempts++;
+      res.setHeader('Content-Type', 'text/event-stream');
+      let sent = 0;
+      const timer = setInterval(() => {
+        sse(res, { choices: [{ delta: { content: `part${sent} ` } }] });
+        if (++sent === 6) {
+          clearInterval(timer);
+          sse(res, { choices: [{ delta: {}, finish_reason: 'stop' }] });
+          res.end('data: [DONE]\n\n');
+        }
+      }, 50);
+    });
+    const url = await proxy([model(upstream, { timeout: 120, idleTimeout: 1000 })], true);
+    const text = await (await fetch(url)).text();
+    expect(text).toContain('part5');
+    expect(text).not.toContain('event: error');
+    expect(attempts).toBe(1);
+  });
+
+  it('still ends a stream that stops sending output after the idle timeout', async () => {
+    const upstream = await serve((_req, res) => {
+      res.setHeader('Content-Type', 'text/event-stream');
+      sse(res, { choices: [{ delta: { content: 'partial' } }] });
+      // Deliberately never end or send more.
+    });
+    const url = await proxy([model(upstream, { timeout: 60_000, idleTimeout: 100 })], true);
+    const text = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).text();
+    expect(text).toContain('partial');
+    expect(text).toContain('event: error');
+  });
+
   it('never replays a partial tool delta even before a complete tool call reaches the client', async () => {
     let attempts = 0;
     const upstream = await serve((_req, res) => {
