@@ -31,7 +31,7 @@ function object(value: unknown): Record<string, unknown> {
 export function normalizeModelConfig(payload: unknown): ModelEntry[] {
   let value = payload;
   if (typeof value === 'string') {
-    const text = value.trim();
+    const text = value.trim().replace(/^\uFEFF/, '');
     if (text.length > 4 * 1024 * 1024) throw new Error('Model import exceeds 4 MB');
     try {
       value = JSON.parse(text);
@@ -82,7 +82,7 @@ export function normalizeModelConfig(payload: unknown): ModelEntry[] {
 
 export function readModelConfig(filename: string): ModelEntry[] {
   try {
-    return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8')));
+    return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;

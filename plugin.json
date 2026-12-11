@@ -1,0 +1,15 @@
+{
+  "name": "antigravity-add-model",
+  "displayName": "Antigravity add Model",
+  "version": "2.1.0",
+  "description": "Agrega y administra proveedores externos (OpenAI, Anthropic, OpenRouter, Ollama, DeepSeek) y modelos comunitarios en Antigravity.",
+  "author": "vahapogut / cared",
+  "logo": "assets/logo.svg",
+  "icon": "assets/logo.svg",
+  "rules": [
+    "rules/AGENTS.md"
+  ],
+  "skills": [
+    "skills/antigravity-add-model"
+  ]
+}

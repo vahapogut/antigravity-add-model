@@ -31,6 +31,14 @@ Añade API externas y modelos locales junto a los modelos integrados de Antigrav
 
 Esta es una guía resumida en español. Las guías técnicas enlazadas están en **inglés**; los nombres de botones y opciones se mantienen como aparecen en la interfaz.
 
+> [!NOTE]
+> **Variación comunitaria (`v2.1.0`)** basada en [vahapogut/antigravity-add-model](https://github.com/vahapogut/antigravity-add-model). Incorpora:
+> - **Compatibilidad con Antigravity v2.39.0 (`44.9.1`):** soporte al nuevo layout `dist/lsDefaults.js` (`baseLsArgs`) en `dist/languageServer.js`.
+> - **Parcheo quirúrgico seguro ante actualizaciones (`scripts/surgical-patcher.mjs`):** guarda los respaldos planos `.bak` fuera de `resources/` (evita bloqueos `MAX_PATH` del actualizador NSIS), no modifica `app.asar.unpacked` ni `language_server.exe` firmado, y coexiste de forma independiente con otros plugins como `antigravity-es`.
+> - **Accesos directos independientes en Windows:** `Instalar-Add-Models.bat`, `Restaurar-Add-Models.bat` (desinstalación quirúrgica o restauración total) y `Estado-Add-Models.bat`.
+> - **Integración nativa y límites de uso/contexto:** detección bilingüe (EN/ES) en el selector del chat (barra de búsqueda de `28px`, punto de test de generación, medidor de cuota, burbuja de especialidad y ventana de contexto), montaje en **Configuración → Modelos → Otros modelos** con chips de contexto/salida/límites de uso, y las 3 esferas del composer (contexto real, cuota 5h y cuota semanal) con tooltip unificado.
+> - **Blindaje anti-BOM UTF-8** en `custom_models.json` / `custom_model_identities.json` y precarga por defecto de modelos locales de Ollama + OpenCode.
+
 > [!IMPORTANT]
 > La **aplicación de escritorio independiente basada en Electron** y **Antigravity IDE, basado en VS Code**, usan instalaciones diferentes. El IDE necesita su [adaptador de configuración y administrador web local](docs/ide.md), no el instalador de la aplicación independiente. Revisa la [compatibilidad](docs/compatibility.md) antes de instalar. El alcance de las pruebas del IDE se detalla en los [resultados de validación](docs/ide.md#validation-boundary); no se garantiza compatibilidad con todas las versiones futuras.
 

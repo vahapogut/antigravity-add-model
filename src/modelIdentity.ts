@@ -55,7 +55,7 @@ function upstreamPlaceholders(upstream: unknown): number[] {
 }
 function loadState(filename: string): IdentityState {
   try {
-    const raw = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
     if (
       raw?.version !== 1 ||
       !raw.assignments ||
@@ -102,7 +102,7 @@ export function allocateModelIdentities(
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
       let stoppedPid: number | undefined;
       try {
-        const { pid } = JSON.parse(fs.readFileSync(lockfile, 'utf8'));
+        const { pid } = JSON.parse(fs.readFileSync(lockfile, 'utf8').replace(/^\uFEFF/, ''));
         if (Number.isInteger(pid) && pid > 0) {
           try {
             process.kill(pid, 0);

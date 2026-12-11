@@ -262,7 +262,9 @@ window.addEventListener('DOMContentLoaded', () => {
       #agy-modal-overlay details{border:1px solid #303036;border-radius:8px;margin:12px 0;padding:12px}#agy-modal-overlay summary{cursor:pointer;margin-bottom:10px;font-weight:500}
       .agy-fleet{margin:18px 0;border:1px solid #303036;border-radius:10px;padding:14px;min-width:0}.agy-fleet-table{width:100%;border-collapse:separate;border-spacing:0 12px;text-align:left;table-layout:fixed}.agy-fleet-table td{padding:0}.agy-fleet-card{background:#202024;border:1px solid #3f3f46;border-radius:10px;padding:16px;min-width:0}.agy-fleet-card-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.agy-fleet-card-header .agy-actions{margin:0}.agy-fleet-label{font-size:14px;font-weight:600;overflow-wrap:anywhere}.agy-fleet-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}.agy-fleet-pool{border:1px solid #303036;border-radius:8px;padding:12px;background:#18181b;min-width:0}.agy-fleet-pool .agy-actions{margin-bottom:0}.agy-fleet-account-state{margin-top:5px}.agy-pool-badge{display:inline-block;padding:2px 6px;border-radius:5px;background:#27272c;color:#a1a1aa;font-size:11px}.agy-pool-preferred,.agy-plan-pro{color:#86efac}.agy-pool-disabled{color:#fca5a5}.agy-fleet-quotas{display:grid;gap:10px;margin:12px 0}.agy-quota-group{display:grid;gap:8px}.agy-quota-group-title{font-size:11px;font-weight:600;color:#d4d4d8}.agy-quota-bucket{min-width:0}.agy-quota-heading{display:flex;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}.agy-quota-bucket progress{display:block;width:100%;height:7px;margin:5px 0;accent-color:#86efac}.agy-quota-bucket[data-exhausted="true"] progress{accent-color:#f87171}.agy-quota-bucket[data-exhausted="true"] .agy-quota-value{color:#fca5a5}.agy-quota-reset{font-size:11px;color:#a1a1aa}.agy-fleet-fallback{display:flex;align-items:center;gap:8px;font-size:12px}.agy-fleet-fallback input{width:auto!important;accent-color:#86efac}.agy-fleet-details[hidden]{display:none}
       #agy-fleet-target-pool{font:inherit;color:#fafafa;background:#25252a;border:1px solid #414149;border-radius:6px;padding:6px;max-width:240px}#agy-fleet-target-pool option{background:#25252a;color:#fafafa}
-      .agy-model-search-box{padding:6px 8px}.agy-model-search-input{box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid #52525b;border-radius:5px;padding:6px}.agy-model-no-results{padding:8px;color:#a1a1aa;font-size:12px}
+      .agy-model-search-box{padding:3px 8px;margin:1px 0}.agy-model-search-row{display:flex;gap:6px;align-items:center;height:28px}.agy-model-search-input{box-sizing:border-box;flex:1;min-width:0;height:28px;font:inherit;font-size:12px;line-height:26px;color:inherit;background:transparent;border:1px solid #52525b;border-radius:5px;padding:0 8px}.agy-model-test-button{box-sizing:border-box;height:28px;font:inherit;font-size:11px;line-height:26px;color:#e4e4e7;background:#27272c;border:1px solid #414149;border-radius:5px;padding:0 8px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}.agy-model-test-button:disabled{opacity:.55;cursor:wait}.agy-model-no-results{padding:6px 8px;color:#a1a1aa;font-size:12px}.agy-hide-native-badge{display:none!important}
+      .agy-limit-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;align-items:center}.agy-limit-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:9999px;background:#27272c;border:1px solid #3f3f46;color:#a1a1aa;font-size:10px;line-height:1.4;white-space:nowrap}.agy-picker-meta{display:inline-block;margin-left:6px;color:#a1a1aa;font-size:10px;line-height:1.2;vertical-align:middle;white-space:nowrap;opacity:.85}
+      .agy-generation-dot{display:inline-block;margin-left:5px;color:#22c55e;font-size:20px;font-weight:700;line-height:1;vertical-align:middle;transform:translateY(-1px)}.agy-generation-dot[hidden]{display:none!important}
       @media(max-width:600px){.agy-grid{grid-template-columns:1fr}#agy-modal-card{padding:16px}.agy-row .agy-actions{width:100%}}
     `;
     document.head.append(style);
@@ -1189,6 +1191,190 @@ window.addEventListener('DOMContentLoaded', () => {
     restoreScroll();
   }
 
+// Taxonomía estándar de especialidades: clave canónica → etiqueta y colores (modo oscuro).
+const SPECIALTIES: Record<string, { label: string; color: string; bg: string }> = {
+  programacion: { label: 'Programación', color: '#34D399', bg: '#064E3B' },
+  razonamiento: { label: 'Razonamiento', color: '#A78BFA', bg: '#4C1D95' },
+  testeo: { label: 'Testeo & QA', color: '#60A5FA', bg: '#1E3A8A' },
+  contexto: { label: 'Gran Contexto', color: '#FBBF24', bg: '#78350F' },
+  rapido: { label: 'Velocidad', color: '#22D3EE', bg: '#164E63' },
+  general: { label: 'General', color: '#E5E7EB', bg: '#374151' },
+};
+const SPECIALTY_OPTIONS: [string, string][] = [
+  ['', 'Sin especialidad'],
+  ...Object.entries(SPECIALTIES).map(([key, spec]): [string, string] => [key, spec.label]),
+];
+
+function createSpecialtyBadge(specialty: unknown): HTMLElement | null {
+  const spec = typeof specialty === 'string' ? SPECIALTIES[specialty.toLowerCase()] : undefined;
+  if (!spec) return null;
+  const badge = document.createElement('span');
+  badge.className = 'agy-specialty-badge';
+  badge.textContent = spec.label;
+  badge.style.cssText =
+    `display:inline-block;font-size:10px;font-weight:600;line-height:1.4;padding:1px 7px;border-radius:9999px;` +
+    `margin-left:8px;color:${spec.color};background-color:${spec.bg};border:1px solid ${spec.color}40;` +
+    `vertical-align:middle;letter-spacing:0.02em;white-space:nowrap;`;
+  return badge;
+}
+
+// A green middle dot means the last generation test for that exact model
+// succeeded. Results are cached per browser profile so the list never probes
+// providers on every render.
+type GenerationModel = { name?: string; externalModelName?: string; apiUrl?: string; provider?: string };
+type GenerationStatus = { ok?: boolean; at?: number };
+const GENERATION_STATUS_KEY = 'agy_model_generation_status_v1';
+const GENERATION_TTL_MS = 24 * 60 * 60 * 1000;
+function generationId(model: GenerationModel): string {
+  return [model.provider, model.name, model.externalModelName, model.apiUrl].filter(Boolean).join('|');
+}
+function readGenerationStatuses(): Record<string, GenerationStatus> {
+  try {
+    const raw = localStorage.getItem(GENERATION_STATUS_KEY);
+    const parsed = raw ? JSON.parse(raw) : undefined;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, GenerationStatus>) : {};
+  } catch {
+    return {};
+  }
+}
+function generationEntry(model: GenerationModel | undefined): GenerationStatus | undefined {
+  if (!model) return undefined;
+  const entry = readGenerationStatuses()[generationId(model)];
+  return entry && typeof entry.at === 'number' && Date.now() - entry.at < GENERATION_TTL_MS
+    ? entry
+    : undefined;
+}
+function generationSucceeded(model: GenerationModel | undefined): boolean {
+  return generationEntry(model)?.ok === true;
+}
+function generationFailed(model: GenerationModel | undefined): boolean {
+  return generationEntry(model)?.ok === false;
+}
+function rememberGeneration(model: GenerationModel, ok: boolean): void {
+  try {
+    const statuses = readGenerationStatuses();
+    statuses[generationId(model)] = { ok, at: Date.now() };
+    const entries = Object.entries(statuses)
+      .filter(([, entry]) => typeof entry?.at === 'number' && Date.now() - entry.at < GENERATION_TTL_MS)
+      .sort((left, right) => (right[1].at || 0) - (left[1].at || 0))
+      .slice(0, 300);
+    localStorage.setItem(GENERATION_STATUS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    /* Private mode or a full store: the dot is optional. */
+  }
+}
+function createGenerationDot(model: GenerationModel): HTMLElement {
+  const dot = document.createElement('span');
+  dot.className = 'agy-generation-dot';
+  dot.textContent = '·';
+  dot.hidden = !generationSucceeded(model);
+  if (!dot.hidden) dot.title = 'Responde al test de generación';
+  return dot;
+}
+
+// Exact Material Symbols paths shipped by Antigravity for `speed` and `speed_2`.
+// Copied from the app bundle so the marker matches the native model selector.
+const SPEED_PATH =
+  'M479.04-325.92q33.58-1.08 49.27-24.23L689.64-583.84q8.59-12.93-1.95-23.47t-23.49-1.97L430.15-448.31q-23.54,15.69-25.42,48.27t19.42,53.88t54.88,20.23ZM480-780q39.46,0 75.42,7.15t70.12,22.08q12.15,4.85 24.19,17.31t6.15,23.61q-5.88,11.15-25.42,14.81t-32.31-1.19q-28.08-12.08-57.23-17.92T480-720q-133,0-226.5,93.5T160-400q0,42 11.5,83T204-240H756q23-38 33.5-79T800-404q0-28.31-5.65-58.12t-17.73-57.27q-4.85-12.77-2-24.92t13.46-20.13q9.85-7.25 21.51-4.02t16.5,14.15q17.31,37.69 25.31,74.19T860-405.23q0.62,54.31-12.23,102.65T809.08-208q-7.92,13-22.31,20.5T756-180H204q-16,0-30.19-7.69t-22.88-21.85Q128-249.54 114-296.77T100-400q0-78.38 29.74-147.37t81.19-120.85t120.99-81.82T480-780Zm4.31,295.69Z';
+const SPEED_2_PATH =
+  'M532.15-348q22.54-22.54 20.73-52.88t-26.73-49.27q-75.92-57.77-156.31-110.96T212.08-667.77q52.85,78 106.42,158.08T428-352q18.08,25.54 49.65,26.23T532.15-348ZM204.62-180q-16.55,0-30.47-7t-22.61-21q-26.08-45.51-39.12-95.3T99.39-405.23q0.62-50.23 15.04-97.85t40.42-91.38l37.61,55.23q-16.62,32-24.85,66.12T159.38-404q0,44 11.12,85.5T204.64-240H756q21-36 32.5-76.5T800-400q0-133-93.5-226.5T480-720q-37,0-72.31,8.62T340-686.77l-56-36.85Q328.16-751 377.65-765.5T480-780q78.94,0 147.89,29.96t120.57,81.58t81.58,120.57T860-400q0,51.07-13.04,99.3t-37.88,91.16q-8.34,14.77-22.75,22.15T756-180H204.62ZM482.08-396.08Z';
+type ModelQuotaLevel = 'low' | 'empty' | 'offline';
+function createFuelIcon(kind: ModelQuotaLevel): HTMLElement {
+  const wrap = document.createElement('span');
+  wrap.className = 'agy-fuel-icon';
+  wrap.dataset.level = kind;
+  wrap.title =
+    kind === 'offline'
+      ? 'No responde al test de generación'
+      : kind === 'empty'
+        ? 'Cuota agotada para este modelo'
+        : 'Cuota baja para este modelo';
+  wrap.setAttribute('role', 'img');
+  wrap.setAttribute('aria-label', wrap.title);
+  wrap.style.cssText =
+    `display:inline-flex;align-items:center;flex:none;margin-left:4px;vertical-align:middle;` +
+    `color:${kind === 'low' ? '#eab308' : '#ef4444'};`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 -960 960 960');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', kind === 'low' ? SPEED_PATH : SPEED_2_PATH);
+  svg.append(path);
+  wrap.append(svg);
+  return wrap;
+}
+
+function normalizeModelLabel(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** Keeps the dot, the red offline marker, and the order stable in both lists. */
+function updateGenerationIndicators(
+  host: HTMLElement,
+  dot: HTMLElement,
+  model: GenerationModel,
+  ok: boolean,
+): void {
+  rememberGeneration(model, ok);
+  dot.hidden = !ok;
+  dot.title = ok ? 'Responde al test de generación' : '';
+  const fuel = host.querySelector<HTMLElement>('.agy-fuel-icon[data-level="offline"]');
+  if (ok) fuel?.remove();
+  else if (!fuel) dot.insertAdjacentElement('afterend', createFuelIcon('offline'));
+}
+
+function getModelIcon(model: { name?: string; displayName?: string; externalModelName?: string; provider?: string }): HTMLElement {
+  const text = `${model.name || ''} ${model.displayName || ''} ${model.externalModelName || ''} ${model.provider || ''}`.toLowerCase();
+  let iconName = 'spark';
+  if (text.includes('deepseek')) iconName = 'deepseek';
+  else if (text.includes('llama') || text.includes('meta')) iconName = 'meta';
+  else if (text.includes('qwen')) iconName = 'qwen';
+  else if (text.includes('glm') || text.includes('zhipu') || text.includes('z-ai')) iconName = 'zhipu';
+  else if (text.includes('claude') || text.includes('anthropic')) iconName = 'claude';
+  else if (text.includes('gpt') || text.includes('openai') || text.includes('o1') || text.includes('o3') || text.includes('o4')) iconName = 'openai';
+  else if (text.includes('gemini') || text.includes('google')) iconName = 'gemini';
+  else if (text.includes('mistral') || text.includes('codestral')) iconName = 'mistral';
+  else if (text.includes('groq')) iconName = 'groq';
+  else if (text.includes('ollama')) iconName = 'ollama';
+  else if (text.includes('openrouter')) iconName = 'openrouter';
+  else if (text.includes('opencode') || text.includes('pickle') || text.includes('zen')) iconName = 'spark';
+
+  const img = document.createElement('img');
+  img.src = `https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${iconName}.svg`;
+  img.alt = iconName;
+  img.style.cssText = 'width:16px;height:16px;vertical-align:-2px;margin-right:8px;filter:brightness(0) invert(1);display:inline-block;';
+  img.onerror = () => { img.style.display = 'none'; };
+  return img;
+}
+
+function getProviderIcon(provider: string): HTMLElement {
+  const p = (provider || '').toLowerCase();
+  let iconName = 'spark';
+  if (p.includes('openai')) iconName = 'openai';
+  else if (p.includes('anthropic') || p.includes('claude')) iconName = 'anthropic';
+  else if (p.includes('openrouter')) iconName = 'openrouter';
+  else if (p.includes('deepseek')) iconName = 'deepseek';
+  else if (p.includes('ollama')) iconName = 'ollama';
+  else if (p.includes('groq')) iconName = 'groq';
+  else if (p.includes('mistral')) iconName = 'mistral';
+  else if (p.includes('google') || p.includes('gemini')) iconName = 'gemini';
+  else if (p.includes('opencode') || p.includes('pickle')) iconName = 'github';
+
+  const img = document.createElement('img');
+  img.src = `https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${iconName}.svg`;
+  img.alt = provider;
+  img.style.cssText = 'width:18px;height:18px;vertical-align:middle;margin-right:8px;filter:brightness(0) invert(1);display:inline-block;';
+  img.onerror = () => { img.style.display = 'none'; };
+  return img;
+}
+
   async function renderCustomModelsList(): Promise<void> {
     const target = document.getElementById('agy-custom-models-content');
     if (!target) return;
@@ -1228,17 +1414,38 @@ window.addEventListener('DOMContentLoaded', () => {
         const group = element('section', 'agy-group');
         const header = element('div', 'agy-group-heading');
         const heading = element('div');
-        heading.append(
-          element(
-            'h3',
-            '',
-            `${first.provider} · ${models.filter((model) => model.enabled !== false).length}/${models.length} enabled`,
-          ),
-          element('div', 'agy-muted', first.apiUrl),
-        );
+        const h3 = element('h3', '', ' ' + first.provider + ' · ' + models.filter((model) => model.enabled !== false).length + '/' + models.length + ' enabled');
+        h3.prepend(getProviderIcon(first.provider));
+        heading.append(h3, element('div', 'agy-muted', first.apiUrl));
         const groupStatus = statusNode();
+        const connectionDots = new Map<string, HTMLElement>();
         const actions = element('div', 'agy-actions');
         actions.append(button('Discover models', () => openModelModal(first, 'discover'), groupStatus));
+        actions.append(
+          button(
+            'Test all generation',
+            async () => {
+              let responding = 0;
+              for (const [index, model] of models.entries()) {
+                setStatus(groupStatus, `Testing ${index + 1}/${models.length}: ${model.displayName || model.name}`);
+                try {
+                  const result = await storageAPI.testModelGeneration(model);
+                  const ok = !!result?.success;
+                  if (ok) responding++;
+                  const dot = connectionDots.get(model.name);
+                  if (dot?.parentElement) updateGenerationIndicators(dot.parentElement, dot, model, ok);
+                  else rememberGeneration(model, ok);
+                } catch {
+                  rememberGeneration(model, false);
+                  const dot = connectionDots.get(model.name);
+                  if (dot?.parentElement) updateGenerationIndicators(dot.parentElement, dot, model, false);
+                }
+              }
+              setStatus(groupStatus, `${responding}/${models.length} respondieron el test de generación.`);
+            },
+            groupStatus,
+          ),
+        );
         const allEnabled = models.every((model) => model.enabled !== false);
         actions.append(
           button(
@@ -1258,10 +1465,38 @@ window.addEventListener('DOMContentLoaded', () => {
           row.dataset.modelName = model.name;
           row.dataset.enabled = String(model.enabled !== false);
           const info = element('div', 'agy-row-info');
-          info.append(
-            element('strong', '', model.displayName || model.name),
-            element('div', 'agy-muted', model.externalModelName),
-          );
+            const modelTitle = element('strong', '', ' ' + (model.displayName || model.name));
+            modelTitle.prepend(getModelIcon(model));
+            const generationDot = createGenerationDot(model);
+            const rowBadge = createSpecialtyBadge(model.specialty);
+            modelTitle.append(...[generationDot, generationFailed(model) ? createFuelIcon('offline') : null, rowBadge].filter(Boolean) as Node[]);
+            connectionDots.set(model.name, generationDot);
+            info.append(
+              modelTitle,
+              element('div', 'agy-muted', model.externalModelName),
+            );
+            const limitMeta = element('div', 'agy-limit-meta');
+            const ctxTokens = typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined;
+            const outTokens = typeof model.maxOutputTokens === 'number' && model.maxOutputTokens > 0 ? model.maxOutputTokens : undefined;
+            if (ctxTokens) {
+              const ctxText = ctxTokens >= 1_000_000 ? `${Math.round(ctxTokens / 1_000_000)}M ctx` : `${Math.round(ctxTokens / 1024)}K ctx`;
+              limitMeta.append(element('span', 'agy-limit-chip', ctxText));
+            }
+            if (outTokens) {
+              const outText = outTokens >= 1024 ? `${Math.round(outTokens / 1024)}K salida` : `${outTokens} salida`;
+              limitMeta.append(element('span', 'agy-limit-chip', outText));
+            }
+            if (model.supportsVision) limitMeta.append(element('span', 'agy-limit-chip', 'Visión'));
+            if (model.supportsThinking) limitMeta.append(element('span', 'agy-limit-chip', 'Razonamiento'));
+            const isLocal = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite'].includes(model.provider);
+            const usageBadge =
+              model.provider === 'google-cloudcode'
+                ? 'Cuota Google Pool'
+                : isLocal
+                  ? 'Local · Sin cuota Gemini'
+                  : 'Externo · Sin cuota Gemini';
+            limitMeta.append(element('span', 'agy-limit-chip', usageBadge));
+            info.append(limitMeta);
           if (model.nativePickerAvailable === false) info.append(element('div', 'agy-muted',
             typeof model.nativePickerError === 'string' ? model.nativePickerError :
               'Not currently available in the native model picker. Direct API access remains available.'));
@@ -1278,15 +1513,13 @@ window.addEventListener('DOMContentLoaded', () => {
               rowStatus,
             ),
             button(
-              'Test',
-              async () => {
-                setStatus(rowStatus, 'Testing…');
-                const result = requireSuccess(await storageAPI.testModelConnection(model));
-                setStatus(rowStatus, result.message || 'Connection successful.');
-              },
+              'Test generation',
+              () =>
+                openGenerationTest(model, (ok) =>
+                  updateGenerationIndicators(modelTitle, generationDot, model, ok),
+                ),
               rowStatus,
             ),
-            button('Test generation', () => openGenerationTest(model), rowStatus),
             button('Edit', () => openModelModal(model, 'edit'), rowStatus),
             button('Duplicate', () => openModelModal(model, 'duplicate'), rowStatus),
             ...(model.supportsThinking === false
@@ -1449,6 +1682,13 @@ window.addEventListener('DOMContentLoaded', () => {
       );
       name.placeholder = 'Generated from provider and model ID when left blank';
       const description = field(body, 'Description', 'agy-description', String(existing?.description || ''));
+      const specialty = selectField(
+        body,
+        'Especialidad / Fortaleza',
+        'agy-specialty',
+        SPECIALTY_OPTIONS,
+        typeof existing?.specialty === 'string' && SPECIALTIES[existing.specialty] ? existing.specialty : '',
+      );
       const googleConfig = element('div');
       googleConfig.id = 'agy-google-account-config';
       const googleProject = field(
@@ -1625,7 +1865,7 @@ window.addEventListener('DOMContentLoaded', () => {
           ['true', 'Enabled'],
           ['false', 'Disabled'],
         ],
-        String(existing?.enabled !== false),
+        mode === 'discover' ? 'true' : String(existing?.enabled !== false),
       );
       advanced.append(advancedGrid);
       const fallbacks = field(
@@ -1755,6 +1995,7 @@ window.addEventListener('DOMContentLoaded', () => {
           externalModelName: id.trim(),
           displayName: title || id.trim(),
           description: description.value.trim(),
+          specialty: specialty.value || undefined,
           enabled: enabled.value === 'true',
           apiFormat: apiFormat.value,
           googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
@@ -2072,7 +2313,7 @@ window.addEventListener('DOMContentLoaded', () => {
       setStatus(status, String(error), true);
     }
   }
-  function openGenerationTest(model: CustomModelEntry): void {
+  function openGenerationTest(model: CustomModelEntry, onResult?: (ok: boolean) => void): void {
     const { body, status } = openModal('Test model generation');
     body.append(element('p', '', `Model: ${model.displayName || model.externalModelName || model.name}`));
     body.append(
@@ -2087,8 +2328,14 @@ window.addEventListener('DOMContentLoaded', () => {
         'Run generation test',
         async () => {
           setStatus(status, 'Sending a short generation test…');
-          const result = requireSuccess(await storageAPI.testModelGeneration(model));
-          setStatus(status, result.message || 'Generation succeeded.');
+          try {
+            const result = requireSuccess(await storageAPI.testModelGeneration(model));
+            onResult?.(true);
+            setStatus(status, result.message || 'Generation succeeded.');
+          } catch (error) {
+            onResult?.(false);
+            throw error;
+          }
         },
         status,
         true,
@@ -2271,7 +2518,7 @@ window.addEventListener('DOMContentLoaded', () => {
     // A chat span saying "MCP" is not evidence that the settings page is open.
     const settingsRoot = Array.from(
       document.querySelectorAll<HTMLElement>(
-        '[role="dialog"][aria-label="Settings"],.settings-modal-container,[data-testid="settings-view"],[data-testid="settings-panel"]',
+        '[role="dialog"][aria-label="Settings"],[role="dialog"][aria-label="Configuración"],.settings-modal-container,[data-testid="settings-view"],[data-testid="settings-panel"]',
       ),
     ).find(isSettingsContent);
     const settingsRoute =
@@ -2282,7 +2529,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const heading = headings.find(
       (node) =>
         node.children.length === 0 &&
-        /^(Models\s*(?:&|and)\s*Usage|Model Settings|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') &&
+        /^(Other\s+models|Otros\s+modelos|Models\s*(?:&|and)\s*Usage|Model Settings|Models|Modelos|API Keys|Claves API|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') &&
         isSettingsContent(node),
     );
     if (heading) {
@@ -2354,7 +2601,13 @@ window.addEventListener('DOMContentLoaded', () => {
     mount.append(section);
     void renderCustomModelsList();
   }
+  let pickerSpecialties = new Map<string, string>();
+  let pickerModels = new Map<string, CustomModelEntry>();
+  let pickerQuotas = new Map<string, ModelQuotaLevel>();
+  let pickerQuotaFetchedAt = 0;
+  let pickerQuotaFetching = false;
   let pickerSearch: { menu: HTMLElement; update: () => void; cleanup: () => void } | undefined;
+  let pickerWatchdog: ReturnType<typeof setInterval> | undefined;
   function pickerVisible(menu: HTMLElement): boolean {
     if (!menu.isConnected) return false;
     for (let node: HTMLElement | null = menu; node; node = node.parentElement) {
@@ -2366,7 +2619,13 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function checkModelPickerSearch(): void {
     if (pickerSearch) {
-      if (pickerVisible(pickerSearch.menu)) { pickerSearch.update(); return; }
+      // React can replace the native menu's children (and our search box with
+      // them) without detaching the menu element itself, so presence of the
+      // box is part of the liveness check.
+      if (pickerVisible(pickerSearch.menu) && pickerSearch.menu.querySelector('.agy-model-search-box')) {
+        pickerSearch.update();
+        return;
+      }
       pickerSearch.cleanup();
       pickerSearch = undefined;
     }
@@ -2379,10 +2638,35 @@ window.addEventListener('DOMContentLoaded', () => {
       if (trigger?.closest('[role="menuitem"], [role="menuitemradio"]')) return false;
       const leaves = Array.from(candidate.querySelectorAll<HTMLElement>('*')).filter((node) => !node.children.length);
       const labels = leaves.map((node) => node.textContent?.trim() || '').filter(Boolean);
-      return labels.slice(0, 2).includes('Model') && labels.some((label) => /^View\s+Usage$/i.test(label));
+      return labels.slice(0, 2).some((label) => /^(Model|Modelo)$/i.test(label)) && labels.some((label) => /^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)$/i.test(label));
     });
     if (!menu) return;
     installStyles();
+    const refreshQuotas = async (): Promise<void> => {
+      if (pickerQuotaFetching || Date.now() - pickerQuotaFetchedAt < 15_000) return;
+      pickerQuotaFetching = true;
+      try {
+        const result = (await ipcRenderer.invoke('storage:get-model-quota-markers')) as
+          | { ok?: boolean; markers?: { label?: unknown; level?: unknown }[] }
+          | undefined;
+        if (result?.ok === true && Array.isArray(result.markers)) {
+          pickerQuotas = new Map(
+            result.markers.flatMap((marker): [string, ModelQuotaLevel][] => {
+              if (typeof marker?.label !== 'string' || (marker.level !== 'low' && marker.level !== 'empty')) return [];
+              const key = normalizeModelLabel(marker.label);
+              return key ? [[key, marker.level]] : [];
+            }),
+          );
+        }
+      } catch {
+        /* Native picker still works without quota markers. */
+      } finally {
+        pickerQuotaFetching = false;
+        pickerQuotaFetchedAt = Date.now();
+        if (pickerSearch?.menu === menu) pickerSearch.update();
+      }
+    };
+    void refreshQuotas();
     const box = element('div', 'agy-model-search-box');
     const input = element('input', 'agy-model-search-input');
     input.type = 'search';
@@ -2390,14 +2674,132 @@ window.addEventListener('DOMContentLoaded', () => {
     input.setAttribute('aria-label', 'Search models');
     const empty = element('div', 'agy-model-no-results', 'No matching models');
     empty.hidden = true;
-    box.append(input);
-    const header = Array.from(menu.querySelectorAll<HTMLElement>('*')).find((node) => !node.children.length && node.textContent?.trim() === 'Model');
+    const testButton = element('button', 'agy-model-test-button', 'Test generation');
+    testButton.type = 'button';
+    const searchRow = element('div', 'agy-model-search-row');
+    searchRow.append(input, testButton);
+    box.append(searchRow);
+    const header = Array.from(menu.querySelectorAll<HTMLElement>('*')).find((node) => !node.children.length && /^(Model|Modelo)$/i.test(node.textContent?.trim() || ''));
+    if (/^Modelo$/i.test(header?.textContent?.trim() || '')) {
+      input.placeholder = 'Buscar modelos…';
+      input.setAttribute('aria-label', 'Buscar modelos');
+      empty.textContent = 'No hay modelos coincidentes';
+      testButton.textContent = 'Probar generación';
+    }
     (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
     box.after(empty);
     const displays = new Map<HTMLElement, { value: string; priority: string }>();
+    // Aditivo: añade píldoras propias y oculta etiquetas nativas (new/notice) solo con una clase CSS.
+    const matchSpecialty = (text: string): string | undefined => {
+      for (const [label, specialty] of pickerSpecialties)
+        if (text === label || text.startsWith(`${label} (`)) return specialty;
+      return undefined;
+    };
+    const findPickerModel = (text: string): CustomModelEntry | undefined => {
+      for (const [label, model] of pickerModels)
+        if (text === label || text.startsWith(`${label} (`)) return model;
+      return undefined;
+    };
+    const decorateSpecialties = () => {
+      if (!pickerSpecialties.size && !pickerModels.size && !pickerQuotas.size) return;
+      for (const node of items()) {
+        const leaves = Array.from(node.querySelectorAll<HTMLElement>('*')).filter(
+          (leaf) =>
+            !leaf.children.length &&
+            !leaf.classList.contains('agy-specialty-badge') &&
+            !leaf.classList.contains('agy-generation-dot') &&
+            !leaf.classList.contains('agy-picker-meta') &&
+            !leaf.closest('.agy-fuel-icon'),
+        );
+        const label = leaves.find(
+          (leaf) => matchSpecialty(leaf.textContent?.trim() || '') || findPickerModel(leaf.textContent?.trim() || ''),
+        );
+        const headText = (label || node).textContent?.trim() || '';
+        const effortGroup = node.querySelector<HTMLElement>('[data-testid="model-selector-effort-group"]');
+        const effortValue = effortGroup?.nextElementSibling;
+        const nameAnchor =
+          (effortGroup && effortValue && effortValue.tagName === 'SPAN' ? effortValue : effortGroup) ||
+          node.querySelector<HTMLElement>('span.truncate.text-xs') ||
+          label;
+
+        const specialty = matchSpecialty(headText);
+        if (specialty) {
+          for (const leaf of leaves) {
+            if (leaf !== label && /^(new|notice)$/i.test(leaf.textContent?.trim() || '') &&
+                !leaf.classList.contains('agy-hide-native-badge'))
+              leaf.classList.add('agy-hide-native-badge');
+          }
+        }
+        let badge = node.querySelector<HTMLElement>('.agy-specialty-badge');
+        if (!specialty) badge?.remove();
+        else if (!badge) badge = createSpecialtyBadge(specialty) || undefined;
+
+        const model = findPickerModel(headText);
+        let dot = node.querySelector<HTMLElement>('.agy-generation-dot');
+        if (!model) dot?.remove();
+        else {
+          if (!dot) dot = createGenerationDot(model);
+          const ok = generationSucceeded(model);
+          dot.hidden = !ok;
+          dot.title = ok ? 'Responde al test de generación' : '';
+        }
+
+        // Native effort items split the label ("Gemini 4 Argon" + "Medium"), so
+        // normalize the visible text before looking up the quota marker.
+        const quotaText = leaves
+          .filter((leaf) => {
+            const text = leaf.textContent?.trim() || '';
+            return !!text && !/^(new|notice)$/i.test(text);
+          })
+          .map((leaf) => (leaf.textContent || '').trim())
+          .join(' ');
+        const quotaLevel = pickerQuotas.get(normalizeModelLabel(quotaText));
+        const fuelLevel = model && generationFailed(model) ? 'offline' : quotaLevel;
+        let fuel = node.querySelector<HTMLElement>('.agy-fuel-icon');
+        if (!fuelLevel) fuel?.remove();
+        else if (!fuel || fuel.dataset.level !== fuelLevel) {
+          const next = createFuelIcon(fuelLevel);
+          if (fuel) fuel.replaceWith(next);
+          fuel = next;
+        }
+
+        let meta = node.querySelector<HTMLElement>('.agy-picker-meta');
+        const ctxWindow = model && typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : 0;
+        if (!ctxWindow) meta?.remove();
+        else {
+          const ctxLabel = ctxWindow >= 1_000_000 ? `${Math.round(ctxWindow / 1_000_000)}M` : `${Math.round(ctxWindow / 1024)}K`;
+          if (!meta) meta = element('span', 'agy-picker-meta', ctxLabel);
+          else if (meta.textContent !== ctxLabel) meta.textContent = ctxLabel;
+        }
+
+        // Order: name, test dot, quota meter, specialty bubble, context window.
+        const indicators = [dot, fuel, badge, meta].filter(Boolean) as Node[];
+        if (!indicators.length) continue;
+        if (nameAnchor) nameAnchor.after(...indicators);
+        else node.append(...indicators);
+      }
+    };
+    void storageAPI
+      .getCustomModels()
+      .then((models) => {
+        pickerSpecialties = new Map(
+          models
+            .filter((model) => typeof model.specialty === 'string' && SPECIALTIES[model.specialty as string])
+            .map((model): [string, string] => [String(model.displayName || model.name), String(model.specialty)]),
+        );
+        pickerModels = new Map(
+          models.flatMap((model) =>
+            [model.displayName, model.name, model.externalModelName]
+              .filter((label): label is string => typeof label === 'string' && !!label)
+              .map((label): [string, CustomModelEntry] => [label, model]),
+          ),
+        );
+        if (pickerSearch?.menu === menu) pickerSearch.update();
+      })
+      .catch(() => undefined);
     const items = () => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
       .filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-        !node.closest('.agy-model-search-box') && !/^View\s+Usage/i.test(node.textContent?.trim() || ''));
+        !node.closest('.agy-model-search-box') && !/^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)/i.test(node.textContent?.trim() || ''));
     const restore = (node: HTMLElement) => {
       const old = displays.get(node);
       if (!old) return;
@@ -2406,6 +2808,7 @@ window.addEventListener('DOMContentLoaded', () => {
       displays.delete(node);
     };
     const update = () => {
+      decorateSpecialties();
       const query = input.value.trim().toLowerCase();
       let matches = 0;
       for (const node of items()) {
@@ -2420,6 +2823,32 @@ window.addEventListener('DOMContentLoaded', () => {
       if (empty.hidden !== hidden) empty.hidden = hidden;
     };
     for (const event of ['pointerdown', 'mousedown', 'click']) box.addEventListener(event, (e) => e.stopPropagation());
+    testButton.addEventListener('click', async () => {
+      if (testButton.disabled) return;
+      const unique = new Map<string, CustomModelEntry>();
+      for (const model of pickerModels.values()) unique.set(generationId(model), model);
+      const models = [...unique.values()].filter((model) => model.enabled !== false);
+      if (!models.length) return;
+      testButton.disabled = true;
+      let responding = 0;
+      try {
+        for (const [index, model] of models.entries()) {
+          testButton.textContent = `Testing ${index + 1}/${models.length}`;
+          try {
+            const result = await storageAPI.testModelGeneration(model);
+            const ok = !!result?.success;
+            rememberGeneration(model, ok);
+            if (ok) responding++;
+          } catch {
+            rememberGeneration(model, false);
+          }
+          update();
+        }
+        testButton.textContent = `${responding}/${models.length} generated`;
+      } finally {
+        testButton.disabled = false;
+      }
+    });
     input.addEventListener('input', update);
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !input.value) return;
@@ -2432,21 +2861,61 @@ window.addEventListener('DOMContentLoaded', () => {
         else first?.focus();
       }
     });
-    pickerSearch = { menu, update, cleanup: () => { for (const node of displays.keys()) restore(node); box.remove(); empty.remove(); } };
+    pickerSearch = { menu, update, cleanup: () => {
+      for (const node of displays.keys()) restore(node);
+      for (const badge of menu.querySelectorAll('.agy-specialty-badge')) badge.remove();
+      for (const dot of menu.querySelectorAll('.agy-generation-dot')) dot.remove();
+      for (const fuel of menu.querySelectorAll('.agy-fuel-icon')) fuel.remove();
+      for (const meta of menu.querySelectorAll('.agy-picker-meta')) meta.remove();
+      for (const leaf of menu.querySelectorAll('.agy-hide-native-badge')) leaf.classList.remove('agy-hide-native-badge');
+      box.remove(); empty.remove();
+    } };
     setTimeout(() => { if (box.isConnected && pickerVisible(menu)) input.focus(); }, 0);
   }
   function setupInjectionObserver(): void {
-    injectCustomModelsSection();
+    if (pickerWatchdog) return;
+    // A watchdog keeps the picker decoration alive when the SPA replaces the
+    // menu DOM, when React drops the injected search box, or when the mutation
+    // observer stops reacting in an already-open conversation.
+    pickerWatchdog = setInterval(() => {
+      try {
+        // The settings section only needs re-injection when it is missing; the
+        // picker needs a cheap liveness check every tick.
+        if (!document.getElementById('agy-custom-models-section')) injectCustomModelsSection();
+        checkModelPickerSearch();
+      } catch {
+        /* A decoration failure must never break the native model picker. */
+      }
+    }, 1000);
+    // Run each step independently: a settings selector failure must not stop
+    // the picker (and vice versa).
+    try {
+      injectCustomModelsSection();
+    } catch {
+      /* keep going */
+    }
     if (!document.body) return;
-    checkModelPickerSearch();
+    try {
+      checkModelPickerSearch();
+    } catch {
+      /* keep going */
+    }
     fleetTimer = setInterval(() => { void refreshFleetQuotas(); }, 30_000);
     let pending: ReturnType<typeof setTimeout> | undefined;
     const observer = new MutationObserver(() => {
       if (pending) clearTimeout(pending);
       pending = setTimeout(() => {
         pending = undefined;
-        injectCustomModelsSection();
-        checkModelPickerSearch();
+        try {
+          injectCustomModelsSection();
+        } catch {
+          /* keep going */
+        }
+        try {
+          checkModelPickerSearch();
+        } catch {
+          /* keep going */
+        }
       }, 150);
     });
     observer.observe(document.body, {
@@ -2462,6 +2931,8 @@ window.addEventListener('DOMContentLoaded', () => {
         observer.disconnect();
         if (pending) clearTimeout(pending);
         if (fleetTimer) clearInterval(fleetTimer);
+        if (pickerWatchdog) clearInterval(pickerWatchdog);
+        pickerWatchdog = undefined;
       },
       { once: true },
     );

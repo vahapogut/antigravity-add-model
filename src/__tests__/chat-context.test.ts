@@ -17,6 +17,39 @@ function transcript(root: string, entries: unknown[]) {
   return filename;
 }
 const message = (content: string) => ({ type: 'PLANNER_RESPONSE', source: 'MODEL', content });
+function varint(value: number): Buffer {
+  const bytes: number[] = [];
+  let current = value;
+  do {
+    let byte = current & 0x7f;
+    current = Math.floor(current / 128);
+    if (current > 0) byte |= 0x80;
+    bytes.push(byte);
+  } while (current > 0);
+  return Buffer.from(bytes);
+}
+const protoVarint = (tag: number, value: number) => Buffer.concat([varint(tag << 3), varint(value)]);
+const protoBytes = (tag: number, payload: Buffer) =>
+  Buffer.concat([varint((tag << 3) | 2), varint(payload.length), payload]);
+/** Same nested layout as gen_metadata.data: field 1 → field 17 → field 1 → token varints. */
+function tokenMetadata(prompt: number, output: number, cached: number, thinking = 0): Buffer {
+  return protoBytes(
+    1,
+    protoBytes(
+      17,
+      protoBytes(
+        1,
+        Buffer.concat([
+          protoVarint(2, prompt),
+          protoVarint(3, output),
+          protoVarint(5, cached),
+          protoVarint(9, thinking),
+          protoVarint(10, 1),
+        ]),
+      ),
+    ),
+  );
+}
 beforeEach(() => vi.resetModules());
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -85,6 +118,48 @@ describe('context transcript estimates', () => {
     db.prepare('INSERT INTO conversation_summaries VALUES (?, ?)').run('bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee', 'Same title');
     expect(findConversationIdByTitle('Same title', root)).toBeUndefined();
     db.close();
+  });
+});
+
+describe('native measured tokens', () => {
+  function conversationDb(root: string, rows: { idx: number; data: Buffer }[]): void {
+    fs.mkdirSync(path.join(root, 'conversations'), { recursive: true });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(root, 'conversations', `${id}.db`));
+    db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
+    const insert = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+    for (const row of rows) insert.run(row.idx, row.data);
+    db.close();
+  }
+
+  it('prefers real prompt + cached tokens from gen_metadata over the transcript estimate', async () => {
+    const root = directory();
+    transcript(root, [message('x'.repeat(400))]);
+    conversationDb(root, [
+      { idx: 1, data: tokenMetadata(100, 10, 50) },
+      { idx: 2, data: tokenMetadata(42000, 1200, 8000, 7) },
+    ]);
+    const { getChatContextUsage } = await import('../chatContext');
+    const usage = await getChatContextUsage(id, root);
+    expect(usage).toMatchObject({
+      conversationId: id,
+      source: 'measured',
+      currentTokens: 50000,
+      promptTokens: 42000,
+      cachedTokens: 8000,
+      outputTokens: 1200,
+      thinkingTokens: 7,
+    });
+    expect(usage.measuredAt).toBeTypeOf('number');
+  });
+
+  it('falls back to the transcript when the native database has no token rows', async () => {
+    const root = directory();
+    transcript(root, [message('x'.repeat(40))]);
+    conversationDb(root, []);
+    const { getChatContextUsage } = await import('../chatContext');
+    expect(await getChatContextUsage(id, root)).toMatchObject({ source: 'estimated', currentTokens: 10 });
   });
 });
 

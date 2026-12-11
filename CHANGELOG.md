@@ -2,6 +2,20 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### v2.1.0 — Antigravity v2.39.0 support, surgical ASAR patcher, native UI & usage limits
+
+- **Antigravity v2.39.0 (`44.9.1`) compatibility:** support the refactored `dist/languageServer.js` + `dist/lsDefaults.js` (`baseLsArgs` spread layout) while preserving backwards compatibility with earlier standalone layouts.
+- **Update-safe surgical ASAR patcher (`scripts/surgical-patcher.mjs` & `scripts/asar-surgical.mjs`):** patch `app.asar` in-place via Chromium Pickle header rewrite preserving `app.asar.unpacked` byte-for-byte, store flat `.bak` backups outside `resources/` (preventing Windows `MAX_PATH` NSIS updater blocks), clean legacy `resources/.antigravity-model-patch` residue, and coexist idempotently with independent plugins such as `antigravity-es`.
+- **Independent Windows `.bat` launchers:** added `Instalar-Add-Models.bat`, `Restaurar-Add-Models.bat` (surgical uninstall or full restore), and `Estado-Add-Models.bat`.
+- **Native-style UI & usage/context limits:** bilingual (EN/ES) detection for the chat model picker (`28px` compact search bar, context window badge, generation test dot, quota gauge, specialty pill) and `Settings → Models → Other models` (`Configuración → Modelos → Otros modelos`) with context/output/usage-limit chips; preserved the 3 composer rings (real context %, 5-hour quota, weekly quota) with unified Spanish tooltip.
+- **BOM tolerance & defaults:** strip UTF-8 BOM automatically in `modelStore.ts` and `modelIdentity.ts`; seed local Ollama and OpenCode free models when no `custom_models.json` exists.
+
+### Unreleased — Composer quota pill
+
+- Show Antigravity's official 5-hour and weekly quota beside the context ring in the chat composer for any selected model. Native Gemini models read the signed-in window's own quota through a read-only renderer probe; `google-cloudcode` models show their account pool without inventing an aggregate capacity.
+- Cycle the pill between 5-hour, weekly and combined views on click, and show both windows, reset countdowns and per-account pool states in a hover card. External providers stay dimmed as `Externo · sin consumo`, missing buckets render as `—`, and out-of-range fractions are discarded.
+- Keep the quota read in the main process over IPC with short-lived caches: no extra daemon runs and no credential leaves the renderer. Include the new module in standalone deployment.
+
 ### Unreleased — Automatic workspace artifact metadata correction
 
 - Prevent custom models from classifying ordinary workspace files as artifacts by sending optional `ArtifactMetadata`. Use the current native IDE workspace paths, artifact directory and tool schema to remove the misplaced field before execution, without changing the requested path, contents or overwrite setting. Genuine artifact calls and ambiguous/custom contexts remain unchanged.

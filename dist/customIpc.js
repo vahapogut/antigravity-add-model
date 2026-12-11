@@ -40,6 +40,7 @@ const path = __importStar(require("node:path"));
 const cryptoStore = __importStar(require("./cryptoStore"));
 const modelManagement_1 = require("./modelManagement");
 const modelActions_1 = require("./modelActions");
+const nativeQuota_1 = require("./nativeQuota");
 function registerCustomModelHandlers() {
     const manager = (0, modelManagement_1.createModelManager)(path.join(electron_1.app.getPath('home'), '.gemini', 'antigravity'), cryptoStore, (url) => electron_1.shell.openExternal(url));
     const handle = (channel, action) => {
@@ -57,5 +58,28 @@ function registerCustomModelHandlers() {
     };
     for (const [channel, action] of Object.entries((0, modelActions_1.createModelActions)(manager)))
         handle(channel, action);
+    // Quota needs the sender's webContents: the Cloud Code client lives in that
+    // renderer's main world, while pool snapshots remain in this process.
+    electron_1.ipcMain.handle('storage:get-quota-indicator', async (event, payload) => {
+        try {
+            const requested = payload?.modelName;
+            const modelName = typeof requested === 'string' && requested.trim() ? requested.slice(0, 256) : undefined;
+            return await (0, nativeQuota_1.buildQuotaIndicator)({ modelName, models: manager.store.list(), contents: event.sender });
+        }
+        catch {
+            return { kind: 'unavailable', reason: 'error' };
+        }
+    });
+    // The native picker owns per-model quotaInfo; read it in that renderer's main
+    // world and expose only labels plus a semantic marker.
+    electron_1.ipcMain.handle('storage:get-model-quota-markers', async (event) => {
+        try {
+            const markers = await (0, nativeQuota_1.readModelQuotaMarkers)(event.sender);
+            return markers ? { ok: true, markers } : { ok: false, markers: [] };
+        }
+        catch {
+            return { ok: false, markers: [] };
+        }
+    });
 }
 //# sourceMappingURL=customIpc.js.map

@@ -240,10 +240,22 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
         const nativeCap = nativeCatalogCapabilities(model);
         const modelExperiments = nativeModelExperiments(model);
         const capabilities = getAdvertisedModelCapabilities(model);
+        const contextLabel =
+          cap.maxTokens >= 1_000_000
+            ? `${Math.round(cap.maxTokens / 1_000_000)}M contexto`
+            : `${Math.round(cap.maxTokens / 1024)}K contexto`;
+        const summaryParts = [
+          model.provider ? model.provider.toUpperCase() : '',
+          contextLabel,
+          cap.supportsImages ? 'Visión' : '',
+          cap.isThinking ? 'Razonamiento' : '',
+        ].filter(Boolean);
+        const description = model.description?.trim() || summaryParts.join(' · ');
         return {
           slug,
           mapEntry: {
             displayName: labels.get(model.name),
+            description,
             ...capabilities,
             recommended: true,
             maxTokens: nativeCap.maxTokens,
@@ -261,7 +273,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
             name: 'models/' + slug,
             version: '1.0',
             displayName: labels.get(model.name),
-            description: model.description,
+            description,
             ...capabilities,
             inputTokenLimit: cap.maxTokens,
             outputTokenLimit: cap.maxOutputTokens,
@@ -315,34 +327,90 @@ export function loadCustomModels(): CustomModel[] {
   const { validateCustomModel } = require('./schemaValidator');
 
   if (!fs.existsSync(filePath)) {
+    const ollamaUrl = 'http://localhost:11434/v1/chat/completions';
+    const opencodeUrl = 'https://opencode.ai/inference/openai/v1/chat/completions';
+    const opencodeSpecs: [string, string, string, number, number, boolean, boolean][] = [
+      ['big-pickle', 'OpenCode: Big Pickle', 'razonamiento', 200000, 16384, false, true],
+      ['deepseek-v4.1-flash-free', 'OpenCode: DeepSeek V4.1 Flash (Free)', 'rapido', 131072, 16384, true, true],
+      ['flint-v1.1-free', 'OpenCode: Flint v1.1 (Free)', 'razonamiento', 262144, 16384, false, true],
+      ['hy4-flash-free', 'OpenCode: HY4 Flash (Free)', 'rapido', 131072, 16384, false, false],
+      ['iceman-free', 'OpenCode: Iceman (Free)', 'codigo', 131072, 16384, false, true],
+      ['mimo-v2.6-flash-free', 'OpenCode: MiMo v2.6 Flash (Free)', 'rapido', 131072, 16384, false, true],
+      ['muse-ember-1.1-free', 'OpenCode: Muse Ember 1.1 (Free)', 'general', 131072, 16384, false, false],
+      ['nemotron-3.5-lightning-free', 'OpenCode: Nemotron 3.5 Lightning (Free)', 'rapido', 131072, 16384, false, true],
+      ['nemotron-3.5-super-vl-free', 'OpenCode: Nemotron 3.5 Super VL (Free)', 'contexto', 262144, 16384, true, true],
+      ['seaglass-alpha-free', 'OpenCode: Seaglass Alpha (Free)', 'general', 131072, 16384, false, true],
+      ['subq-savant-1.4-free', 'OpenCode: SubQ Savant 1.4 (Free)', 'razonamiento', 131072, 16384, false, true],
+      ['tidepool-alpha-free', 'OpenCode: Tidepool Alpha (Free)', 'general', 131072, 16384, false, true],
+    ];
     const defaultModels = {
       models: [
         {
-          name: 'models/gpt-4o',
-          displayName: 'GPT-4o (OpenAI via Proxy)',
-          description: 'OpenAI GPT-4o model redirected through proxy',
-          provider: 'openai',
-          apiKey: process.env.OPENAI_API_KEY || 'YOUR_OPENAI_API_KEY',
-          apiUrl: 'https://api.openai.com/v1/chat/completions',
-          externalModelName: 'gpt-4o',
-        },
-        {
-          name: 'models/claude-3-5-sonnet',
-          displayName: 'Claude 3.5 Sonnet (Anthropic via Proxy)',
-          description: 'Anthropic Claude 3.5 Sonnet model redirected through proxy',
-          provider: 'anthropic',
-          apiKey: process.env.ANTHROPIC_API_KEY || 'YOUR_ANTHROPIC_API_KEY',
-          apiUrl: 'https://api.anthropic.com/v1/messages',
-          externalModelName: 'claude-3-5-sonnet-latest',
-        },
-        {
-          name: 'models/llama3',
-          displayName: 'Llama 3 (Local Ollama)',
-          description: 'Local Ollama Llama 3 model run on your machine',
+          name: 'models/ollama/gemma4:latest',
+          displayName: 'Google: Gemma 4 e4b (Local)',
+          description: 'Gemma 4 local en Ollama · 128K contexto · Visión · Razonamiento',
           provider: 'ollama',
-          apiUrl: 'http://localhost:11434/v1/chat/completions',
-          externalModelName: 'llama3',
+          apiKey: '',
+          apiUrl: ollamaUrl,
+          apiFormat: 'openai',
+          externalModelName: 'gemma4:latest',
+          specialty: 'general',
+          contextWindow: 131072,
+          maxOutputTokens: 8192,
+          supportsVision: true,
+          supportsThinking: true,
+          enabled: true,
         },
+        {
+          name: 'models/ollama/qwen2.5-coder:14b',
+          displayName: 'Qwen 2.5 Coder 14B (Local)',
+          description: 'Qwen 2.5 Coder 14B local en Ollama · 128K contexto · Código y arquitectura',
+          provider: 'ollama',
+          apiKey: '',
+          apiUrl: ollamaUrl,
+          apiFormat: 'openai',
+          externalModelName: 'qwen2.5-coder:14b',
+          specialty: 'codigo',
+          contextWindow: 131072,
+          maxOutputTokens: 8192,
+          supportsVision: false,
+          supportsThinking: true,
+          enabled: true,
+        },
+        {
+          name: 'models/ollama/qwen2.5-coder:7b',
+          displayName: 'Qwen 2.5 Coder 7B (Local)',
+          description: 'Qwen 2.5 Coder 7B local en Ollama · 128K contexto · Respuesta rápida',
+          provider: 'ollama',
+          apiKey: '',
+          apiUrl: ollamaUrl,
+          apiFormat: 'openai',
+          externalModelName: 'qwen2.5-coder:7b',
+          specialty: 'rapido',
+          contextWindow: 131072,
+          maxOutputTokens: 8192,
+          supportsVision: false,
+          supportsThinking: false,
+          enabled: true,
+        },
+        ...opencodeSpecs.map(
+          ([id, displayName, specialty, contextWindow, maxOutputTokens, supportsVision, supportsThinking]) => ({
+            name: `models/opencode/${id}`,
+            displayName,
+            description: `OpenCode (${id}) · ${Math.round(contextWindow / 1024)}K contexto${supportsVision ? ' · Visión' : ''}${supportsThinking ? ' · Razonamiento' : ''}`,
+            provider: 'opencode',
+            apiKey: '',
+            apiUrl: opencodeUrl,
+            apiFormat: 'openai',
+            externalModelName: id,
+            specialty,
+            contextWindow,
+            maxOutputTokens,
+            supportsVision,
+            supportsThinking,
+            enabled: true,
+          }),
+        ),
       ],
     };
     try {

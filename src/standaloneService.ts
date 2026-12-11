@@ -26,11 +26,18 @@ function equalToken(actual: unknown, expected: string): boolean {
 }
 
 const HTML = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Antigravity Model Manager</title><link rel="stylesheet" href="/_addon/style.css">
-<body><main data-testid="settings-view"><h1>Antigravity Model Manager</h1><p>Models, providers and diagnostics for your local IDE proxy.</p>
+<title>Antigravity add Model</title><link rel="icon" type="image/svg+xml" href="/_addon/logo.svg"><link rel="stylesheet" href="/_addon/style.css">
+<body><main data-testid="settings-view">
+<div style="display:flex;align-items:center;gap:14px;margin-bottom:1.5rem">
+  <img src="/_addon/logo.svg" alt="Antigravity Logo" style="width:48px;height:48px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.5)">
+  <div>
+    <h1 style="margin:0;font-size:1.8rem;color:#FFFFFF;font-weight:700">Antigravity add Model</h1>
+    <p style="margin:2px 0 0 0;color:#9d9d9d;font-size:0.95rem">Models, providers and diagnostics for your local IDE proxy.</p>
+  </div>
+</div>
 <p id="connection-status" role="status"></p><section id="settings"><h2>Models &amp; Usage</h2></section></main>
 <script src="/_addon/app.js"></script></body></html>`;
-const STYLE = `:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#111318;color:#e7e9ed}body{margin:0}main{max-width:1100px;margin:3rem auto;padding:0 1.5rem}button,input,select,textarea{font:inherit}button{cursor:pointer}h1{font-size:1.8rem}p{color:#b7bfcc}a{color:#91bcff}`;
+const STYLE = `:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#191919;color:#FFFFFF}body{margin:0;background:#191919}main{max-width:1100px;margin:2.5rem auto;padding:0 1.5rem}section.agy-group{background:#262626;border-radius:10px;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #333}button,input,select,textarea{font:inherit}button{cursor:pointer;background:#333;color:#FFF;border:1px solid #444;border-radius:6px;padding:6px 12px}button:hover{background:#444}h1,h2,h3{color:#FFFFFF}p{color:#b7bfcc}a{color:#60a5fa}`;
 const BRIDGE = `const key='antigravity-addon-token';
 const fragment=new URLSearchParams(location.hash.slice(1));
 if(fragment.has('token')){sessionStorage.setItem(key,fragment.get('token'));history.replaceState(null,'',location.pathname);}
@@ -71,10 +78,13 @@ export async function startStandaloneService(
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https://unpkg.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
+    const logoPath = path.join(__dirname, '../assets/logo.svg');
+    const logoSvg = fs.existsSync(logoPath) ? fs.readFileSync(logoPath, 'utf8') : '';
     const assets: Record<string, [string, string]> = {
       '/_addon/': ['text/html; charset=utf-8', HTML],
+      '/_addon/logo.svg': ['image/svg+xml; charset=utf-8', logoSvg],
       '/_addon/style.css': ['text/css; charset=utf-8', STYLE],
       '/_addon/app.js': ['application/javascript; charset=utf-8', appScript],
     };

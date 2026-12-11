@@ -54,7 +54,7 @@ function object(value) {
 function normalizeModelConfig(payload) {
     let value = payload;
     if (typeof value === 'string') {
-        const text = value.trim();
+        const text = value.trim().replace(/^\uFEFF/, '');
         if (text.length > 4 * 1024 * 1024)
             throw new Error('Model import exceeds 4 MB');
         try {
@@ -115,7 +115,7 @@ function normalizeModelConfig(payload) {
 }
 function readModelConfig(filename) {
     try {
-        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8')));
+        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')));
     }
     catch (error) {
         if (error.code === 'ENOENT')

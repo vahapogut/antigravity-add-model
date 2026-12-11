@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg3b" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141414"/>
+      <stop offset="100%" stop-color="#1B1B22"/>
+    </linearGradient>
+    <linearGradient id="spark3b" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="40%" stop-color="#EF4444"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="disc3b" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#24242A"/>
+      <stop offset="100%" stop-color="#121216"/>
+    </linearGradient>
+    <!-- Gradiente Cromático Oficial de Google Antigravity -->
+    <linearGradient id="antigravityGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="28%" stop-color="#22C55E"/>
+      <stop offset="68%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <filter id="shadow3b" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#000000" flood-opacity="0.8"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg3b)"/>
+  <rect width="504" height="504" x="4" y="4" rx="104" fill="none" stroke="#2D2D35" stroke-width="6"/>
+
+  <g transform="translate(256, 256)">
+    <!-- Connected Synapse Rays -->
+    <line x1="0" y1="-195" x2="0" y2="195" stroke="#3A3A48" stroke-width="4" stroke-dasharray="8 8"/>
+    <line x1="-195" y1="0" x2="195" y2="0" stroke="#3A3A48" stroke-width="4" stroke-dasharray="8 8"/>
+    <line x1="-138" y1="-138" x2="138" y2="138" stroke="#3A3A48" stroke-width="4" stroke-dasharray="8 8"/>
+    <line x1="-138" y1="138" x2="138" y2="-138" stroke="#3A3A48" stroke-width="4" stroke-dasharray="8 8"/>
+    
+    <!-- Outer Provider Orbit Satellites -->
+    <circle cx="0" cy="-195" r="20" fill="#38BDF8"/>
+    <circle cx="195" cy="0" r="20" fill="#10B981"/>
+    <circle cx="0" cy="195" r="20" fill="#F59E0B"/>
+    <circle cx="-195" cy="0" r="20" fill="#A855F7"/>
+    <circle cx="138" cy="138" r="14" fill="#EC4899"/>
+    <circle cx="-138" cy="-138" r="14" fill="#6366F1"/>
+    <circle cx="138" cy="-138" r="14" fill="#14B8A6"/>
+    <circle cx="-138" cy="138" r="14" fill="#F97316"/>
+
+    <!-- Neural Spark Body (Expandido armónicamente) -->
+    <path d="M0,-165 Q0,0 165,0 Q0,0 0,165 Q0,0 -165,0 Q0,0 0,-165 Z" fill="url(#spark3b)" opacity="0.95"/>
+
+    <!-- Center Disc Duplicado a radio r=112 (Diámetro 224px) -->
+    <circle cx="0" cy="0" r="112" fill="url(#disc3b)" stroke="#FFFFFF" stroke-width="5" filter="url(#shadow3b)"/>
+    
+    <!-- Logotipo Oficial de Antigravity Ampliado en Escala Proporcional -->
+    <g transform="translate(0, -3) scale(1.18)">
+      <path d="M144.248 149.062c7.5 5.626 18.75 1.876 8.437-8.437-30.937-30-24.375-112.5-62.812-112.5-38.438 0-31.875 82.5-62.813 112.5-11.25 11.25.938 14.063 8.438 8.437 29.062-19.687 27.187-54.375 54.375-54.375 27.187 0 25.312 34.688 54.375 54.375Z" 
+            transform="translate(-90, -89)"
+            fill="url(#antigravityGrad)"/>
+    </g>
+  </g>
+</svg>

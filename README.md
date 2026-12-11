@@ -31,6 +31,13 @@
 
 Add external API providers and local models alongside Antigravity's built-in models. Configure them in Settings, switch models from the chat picker, and optionally route requests through a gateway with history, fallback providers, and a browser dashboard.
 
+> [!NOTE]
+> **Community variation (`v2.1.0`)** based on [vahapogut/antigravity-add-model](https://github.com/vahapogut/antigravity-add-model). Adds:
+> - **Antigravity v2.39.0 (`44.9.1`) support** for the `dist/lsDefaults.js` (`baseLsArgs`) startup layout.
+> - **Update-safe surgical ASAR patcher** (`scripts/surgical-patcher.mjs` + `Instalar-Add-Models.bat`, `Restaurar-Add-Models.bat`, `Estado-Add-Models.bat`): zero backup folders inside `resources/` (prevents Windows `MAX_PATH` NSIS updater failures) and idempotent coexistence with independent plugins like `antigravity-es`.
+> - **Native UI & usage/context limits:** bilingual (EN/ES) chat picker integration (`28px` search bar, generation test dot, quota gauge, specialty pill, context window), `Settings → Models → Other models` integration with capacity/usage chips, and the 3 composer rings (real context %, 5h quota, weekly quota).
+> - **UTF-8 BOM resilience** for `custom_models.json` / `custom_model_identities.json` and default Ollama + OpenCode starter models.
+
 > [!IMPORTANT]
 > The **standalone Electron desktop agent** uses the additive installer below. The separate **VS Code-based Antigravity IDE** uses its own [settings adapter and local web manager](docs/ide.md). Windows IDE **2.5.5** sign-in, native model selection and streamed chat were verified with a local OpenAI-compatible provider; see the [validation results](docs/ide.md#validation-boundary). Custom-model routing applies to local sessions; the vendor's WSL routing is preserved. Check [compatibility](docs/compatibility.md) before installing.
 

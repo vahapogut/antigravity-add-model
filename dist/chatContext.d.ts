@@ -13,11 +13,17 @@ export interface ChatContextRequest {
 }
 export interface ChatContextUsage {
     conversationId: string;
-    source: 'estimated' | 'unavailable';
-    /** Visible transcript only: excludes hidden prompts, tool definitions and images. */
+    /** `measured` comes from the native conversation SQLite; `estimated` is the transcript fallback. */
+    source: 'measured' | 'estimated' | 'unavailable';
+    /** Real prompt + cached tokens when measured; visible transcript only when estimated. */
     currentTokens?: number;
     maxTokens?: number;
     limitSource?: 'configured' | 'public-catalog';
+    promptTokens?: number;
+    cachedTokens?: number;
+    outputTokens?: number;
+    thinkingTokens?: number;
+    measuredAt?: number;
 }
 /** Never let an earlier prefix match shadow an exact model or effort variant. */
 export declare function findContextModel(name: string | undefined, models: ContextModel[]): ContextModel | undefined;

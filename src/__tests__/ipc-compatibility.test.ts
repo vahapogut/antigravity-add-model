@@ -99,6 +99,7 @@ function createFixture(customOnly = false) {
     'node:path': path,
     './modelManagement': { createModelManager },
     './modelActions': { createModelActions },
+    './nativeQuota': { buildQuotaIndicator: vi.fn(async () => ({ kind: 'unavailable', reason: 'no-measurement' })) },
     child_process: {},
     'electron-updater': { autoUpdater: {} },
     'electron-log/main': {},
@@ -278,6 +279,8 @@ describe('standalone custom model addon', () => {
       'storage:get-diagnostics',
       'storage:clear-diagnostics',
       'storage:get-chat-context-usage',
+      'storage:get-quota-indicator',
+      'storage:get-model-quota-markers',
     ]);
     expect(fixture.exposed).toEqual({});
   });

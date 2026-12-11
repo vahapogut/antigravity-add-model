@@ -3,7 +3,20 @@ import { Script } from 'node:vm';
 import ts from 'typescript';
 
 const MARKER = '/* antigravity-model-patch: vendor-runtime-v1 */';
+export const MARKER_START = '/* AGY-ADD-MODEL-START */';
+export const MARKER_END = '/* AGY-ADD-MODEL-END */';
+const MARKER_BLOCK_RE = /\r?\n?;?\/\* AGY-ADD-MODEL-START \*\/[\s\S]*?\/\* AGY-ADD-MODEL-END \*\/\r?\n?/g;
 const LOCAL_URL = '__antigravityModelPatchUrl';
+
+export function hasAddModelPatch(bytes) {
+  const source = Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+  return source.includes(MARKER_START) || source.includes(MARKER);
+}
+
+export function stripAddModelPatch(bytes) {
+  const source = Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+  return Buffer.from(source.replace(MARKER_BLOCK_RE, ''), 'utf8');
+}
 
 function unsupported(file, reason) {
   const error = new Error(
@@ -114,7 +127,7 @@ function patchMain(bytes) {
   return applyEdits(file, source, [
     {
       start: statement.getStart(tree),
-      text: `${MARKER}\nrequire('./modelPatch/desktop').install(() => require('./languageServer').getLsPort());\n`,
+      text: `${MARKER_START}\n${MARKER}\nrequire('./modelPatch/desktop').install(() => require('./languageServer').getLsPort());\n${MARKER_END}\n`,
     },
   ]);
 }
@@ -179,35 +192,59 @@ function patchLanguageServer(bytes) {
     unsupported(file, 'args must be declared directly in the returned startup Promise');
   }
   const elements = args.initializer.elements;
-  if (elements.some(ts.isSpreadElement)) unsupported(file, 'spread arguments are not a recognized startup layout');
+  const spreadElements = elements.filter(ts.isSpreadElement);
   const edits = [];
-  for (const flag of ['--api_server_url', '--cloud_code_endpoint']) {
-    const entry = one(
-      file,
-      matching(fn.body, (node) => ts.isStringLiteral(node) && node.text === flag),
-      flag,
-    );
-    if (!elements.includes(entry)) unsupported(file, `${flag} must occur in the startup args array`);
-    const value = elements[elements.indexOf(entry) + 1];
-    if (!value || !ts.isStringLiteral(value) || !value.text.startsWith('https://')) {
-      unsupported(file, `${flag} must have a literal HTTPS vendor endpoint`);
+  if (spreadElements.length > 0) {
+    // Antigravity v2.39.0+: los argumentos base provienen de baseLsArgs(...) en dist/lsDefaults.js.
+    const hasBaseLsArgsSpread = spreadElements.some((spread) => {
+      const expr = spread.expression;
+      return ts.isCallExpression(expr) && /baseLsArgs/.test(expr.expression.getText(tree));
+    });
+    if (!hasBaseLsArgsSpread) {
+      unsupported(file, 'spread arguments are not a recognized startup layout');
     }
-    edits.push({ start: value.getStart(tree), end: value.end, text: `(${LOCAL_URL} || ${value.getText(tree)})` });
-  }
-  const inference = matching(fn.body, (node) => ts.isStringLiteral(node) && node.text === '--inference_api_server_url');
-  if (inference.length) {
-    const entry = one(file, inference, '--inference_api_server_url');
-    if (!elements.includes(entry)) unsupported(file, '--inference_api_server_url must occur in the startup args array');
-    const value = elements[elements.indexOf(entry) + 1];
-    if (!value || !ts.isStringLiteral(value) || !value.text.startsWith('https://')) {
-      unsupported(file, '--inference_api_server_url must have a literal HTTPS vendor endpoint');
-    }
-    edits.push({ start: value.getStart(tree), end: value.end, text: `(${LOCAL_URL} || ${value.getText(tree)})` });
-  } else {
     edits.push({
       start: args.parent.parent.end,
-      text: `\n        if (${LOCAL_URL}) args.push('--inference_api_server_url', ${LOCAL_URL});`,
+      text:
+        `\n        ${MARKER_START}` +
+        `\n        if (${LOCAL_URL}) {` +
+        `\n            for (const __agyFlag of ['--api_server_url', '--cloud_code_endpoint', '--inference_api_server_url']) {` +
+        `\n                const __agyIdx = args.indexOf(__agyFlag);` +
+        `\n                if (__agyIdx >= 0 && __agyIdx + 1 < args.length) args[__agyIdx + 1] = ${LOCAL_URL};` +
+        `\n                else if (__agyFlag === '--inference_api_server_url') args.push(__agyFlag, ${LOCAL_URL});` +
+        `\n            }` +
+        `\n        }` +
+        `\n        ${MARKER_END}`,
     });
+  } else {
+    for (const flag of ['--api_server_url', '--cloud_code_endpoint']) {
+      const entry = one(
+        file,
+        matching(fn.body, (node) => ts.isStringLiteral(node) && node.text === flag),
+        flag,
+      );
+      if (!elements.includes(entry)) unsupported(file, `${flag} must occur in the startup args array`);
+      const value = elements[elements.indexOf(entry) + 1];
+      if (!value || !ts.isStringLiteral(value) || !value.text.startsWith('https://')) {
+        unsupported(file, `${flag} must have a literal HTTPS vendor endpoint`);
+      }
+      edits.push({ start: value.getStart(tree), end: value.end, text: `(${LOCAL_URL} || ${value.getText(tree)})` });
+    }
+    const inference = matching(fn.body, (node) => ts.isStringLiteral(node) && node.text === '--inference_api_server_url');
+    if (inference.length) {
+      const entry = one(file, inference, '--inference_api_server_url');
+      if (!elements.includes(entry)) unsupported(file, '--inference_api_server_url must occur in the startup args array');
+      const value = elements[elements.indexOf(entry) + 1];
+      if (!value || !ts.isStringLiteral(value) || !value.text.startsWith('https://')) {
+        unsupported(file, '--inference_api_server_url must have a literal HTTPS vendor endpoint');
+      }
+      edits.push({ start: value.getStart(tree), end: value.end, text: `(${LOCAL_URL} || ${value.getText(tree)})` });
+    } else {
+      edits.push({
+        start: args.parent.parent.end,
+        text: `\n        ${MARKER_START}\n        if (${LOCAL_URL}) args.push('--inference_api_server_url', ${LOCAL_URL});\n        ${MARKER_END}`,
+      });
+    }
   }
   if (!fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) {
     edits.push({ start: fn.getStart(tree), text: 'async ' });
@@ -215,8 +252,8 @@ function patchLanguageServer(bytes) {
   edits.push({
     start: fn.body.getStart(tree) + 1,
     text:
-      `\n    ${MARKER}\n    const ${LOCAL_URL} = ${hasOptions ? 'options.wsl ? undefined : ' : ''}` +
-      `'http://localhost:' + await require('./modelPatch/proxy').startProxy();\n`,
+      `\n    ${MARKER_START}\n    ${MARKER}\n    const ${LOCAL_URL} = ${hasOptions ? 'options.wsl ? undefined : ' : ''}` +
+      `'http://localhost:' + await require('./modelPatch/proxy').startProxy();\n    ${MARKER_END}\n`,
   });
   return applyEdits(file, source, edits);
 }
@@ -246,7 +283,7 @@ function patchPreload(vendorBytes, augmentations) {
   return applyEdits(file, source, [
     {
       start: source.length,
-      text: `\n;${MARKER}\n${additions.join('')}`,
+      text: `\n;${MARKER_START}\n${MARKER}\n${additions.join('')}${MARKER_END}\n`,
     },
   ]);
 }

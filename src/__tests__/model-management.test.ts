@@ -1547,6 +1547,15 @@ describe('authenticated gateway integration', () => {
     expect(() => manager.saveGateway({ url: 'https://different.test', token: '********' })).toThrow('new gateway');
   });
 
+  it('tolerates files with UTF-8 byte order mark (BOM)', () => {
+    const { directory } = setup();
+    const store = new ModelStore(path.join(directory, 'custom_models.json'), codec);
+    fs.writeFileSync(store.filename, '\uFEFF' + JSON.stringify({ models: [entry] }), 'utf8');
+    const loaded = store.list();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].name).toBe(entry.name);
+  });
+
   it('fails closed when local credential decryption fails', async () => {
     const { directory } = setup();
     const manager = createModelManager(

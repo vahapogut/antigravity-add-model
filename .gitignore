@@ -18,3 +18,8 @@ scratch/
 dist/__mocks__/
 dist/*.test.js
 dist/**/*.test.js
+
+# Local backups and user runtime files
+backups/
+*.bak
+

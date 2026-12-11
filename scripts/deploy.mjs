@@ -25,6 +25,7 @@ export const REQUIRED_BUILD_FILES = [
   'modelManagement.js',
   'modelActions.js',
   'chatContext.js',
+  'nativeQuota.js',
   'modelIdentity.js',
   'diagnostics.js',
   'generationProbe.js',

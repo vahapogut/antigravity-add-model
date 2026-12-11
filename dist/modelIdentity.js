@@ -80,7 +80,7 @@ function upstreamPlaceholders(upstream) {
 }
 function loadState(filename) {
     try {
-        const raw = JSON.parse(fs.readFileSync(filename, 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
         if (raw?.version !== 1 ||
             !raw.assignments ||
             typeof raw.assignments !== 'object' ||
@@ -122,7 +122,7 @@ function allocateModelIdentities(dataDirectory, models, upstream) {
         if (error.code === 'EEXIST') {
             let stoppedPid;
             try {
-                const { pid } = JSON.parse(fs.readFileSync(lockfile, 'utf8'));
+                const { pid } = JSON.parse(fs.readFileSync(lockfile, 'utf8').replace(/^\uFEFF/, ''));
                 if (Number.isInteger(pid) && pid > 0) {
                     try {
                         process.kill(pid, 0);
