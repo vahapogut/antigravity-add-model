@@ -2,10 +2,14 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Effort groups
+
+- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups) (#106).
+
 ### Unreleased — Linux restore data under sudo, test logs
 
-- On Linux, a system-wide installation such as `/opt/antigravity` is patched through `sudo`, so its restore data goes to root's home. A later run as the user found none and only reported that the app was already patched. The error now names the directory it searched and points to running the installer the same way or setting `ANTIGRAVITY_ADDON_STATE_DIR`; [compatibility](docs/compatibility.md) describes the `sudo` case.
-- The test suite no longer writes to the real Antigravity log. Outside Electron, `electron-log` used `~/.config/Antigravity/logs/main.log`, so fixture requests and a simulated "Port N is occupied" startup failure from `standalone-service.test.ts` appeared in the user's log. Tests now log to their temporary state directory.
+- On Linux, a system-wide installation such as `/opt/antigravity` is patched through `sudo`, so its restore data goes to root's home. A later run as the user found none and only reported that the app was already patched. The error now names the directory it searched and points to running the installer the same way or setting `ANTIGRAVITY_ADDON_STATE_DIR`; [compatibility](docs/compatibility.md) describes the `sudo` case (#112).
+- The test suite no longer writes to the real Antigravity log. Outside Electron, `electron-log` used `~/.config/Antigravity/logs/main.log`, so fixture requests and a simulated "Port N is occupied" startup failure from `standalone-service.test.ts` appeared in the user's log. Tests now log to their temporary state directory (#112).
 
 ### Unreleased — OpenAI Responses API format
 
@@ -29,10 +33,6 @@ Release history preserved from the project README. Historical entries describe t
 
 - `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
 - Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86). On AICode-routed accounts the Orchestrator and Executor dropdowns keep listing only native models, as confirmed in #85.
-
-### Unreleased — Effort groups
-
-- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups).
 
 ### Unreleased — Orchestrator and Executor dropdowns (opt-in)
 
