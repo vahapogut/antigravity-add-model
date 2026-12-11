@@ -5,7 +5,7 @@
 import { readFileSync } from 'fs';
 
 import log from 'electron-log';
-import { assertUserImageParts, getImageSource, localFilePath } from './images';
+import { assertUserImageParts, getImageSource, localFilePath, nestedFunctionResponseParts } from './images';
 import {
   normalizeToolSchema,
   translateToolCallToNative,
@@ -43,7 +43,7 @@ interface GeminiParameters {
   properties?: Record<string, unknown>;
 }
 
-interface OpenAITool {
+export interface OpenAITool {
   type: 'function';
   function: {
     name: string;
@@ -76,9 +76,11 @@ interface GeminiFunctionResponse {
   name: string;
   response: unknown;
   id?: string;
+  /** Media produced by the tool; the language server nests images here. */
+  parts?: GeminiPart[];
 }
 
-interface GeminiRequestBody {
+export interface GeminiRequestBody {
   systemInstruction?: { parts: GeminiPart[] };
   contents?: GeminiContent[];
   tools?: GeminiTool[];
@@ -88,9 +90,9 @@ interface GeminiRequestBody {
   };
 }
 
-type OpenAIContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+export type OpenAIContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 
-interface OpenAIMessage {
+export interface OpenAIMessage {
   role: string;
   content: string | OpenAIContentPart[] | null;
   tool_calls?: OpenAIToolCall[];
@@ -98,7 +100,7 @@ interface OpenAIMessage {
   reasoning_content?: string;
 }
 
-interface OpenAIToolCall {
+export interface OpenAIToolCall {
   id: string;
   type: 'function';
   function: {
@@ -107,7 +109,7 @@ interface OpenAIToolCall {
   };
 }
 
-interface OpenAIRequestBody {
+export interface OpenAIRequestBody {
   model: string;
   messages: OpenAIMessage[];
   temperature?: number;
@@ -117,7 +119,7 @@ interface OpenAIRequestBody {
   stream?: boolean;
 }
 
-interface OpenAIResponse {
+export interface OpenAIResponse {
   choices?: OpenAIChoice[];
   usage?: {
     prompt_tokens: number;
@@ -151,12 +153,12 @@ interface OpenAIToolCallDelta {
   };
 }
 
-interface GeminiGenerateContentResponse {
+export interface GeminiGenerateContentResponse {
   candidates: GeminiCandidate[];
   usageMetadata?: GeminiUsageMetadata;
 }
 
-interface GeminiCandidate {
+export interface GeminiCandidate {
   content: {
     parts: GeminiPart[];
     role: string;
@@ -218,6 +220,7 @@ function mapUserContentParts(parts: GeminiPart[]): OpenAIContentPart[] {
 }
 
 function compactContent(parts: OpenAIContentPart[]): string | OpenAIContentPart[] {
+  // Any image forces the parts array; otherwise a tool result would collapse to text.
   return parts.some((part) => part.type === 'image_url')
     ? parts
     : parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
@@ -319,6 +322,16 @@ export function mapGeminiToOpenAI(
           for (const p of item.parts) {
             if (!p.thought) pendingToolResponseContent.push(...mapUserContentParts([p]));
             if (p.functionResponse) {
+              // Tool media arrives as nested parts, not as top-level image parts.
+              // They cannot live in an OpenAI tool message, so forward them as a
+              // native image in the user turn that accompanies the tool results.
+              const nested = nestedFunctionResponseParts(p);
+              if (nested.length) {
+                // A top-level inlineData/fileData would only yield a placeholder here;
+                // images must be translated from the nested parts themselves.
+                const nestedContent = mapUserContentParts(nested);
+                if (nestedContent.length) pendingToolResponseContent.push(...nestedContent);
+              }
               const funcName = p.functionResponse.name || '';
               const modelTCIds = modelToolCallIds.get(stateKey) || {};
               const ids = historyCallIds.get(funcName) || [];

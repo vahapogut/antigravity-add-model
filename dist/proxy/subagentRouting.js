@@ -105,9 +105,38 @@ function stripHistoricalPromptMarkers(text) {
 }
 function subagents(call) {
     const args = object(call.args);
-    if (!args || !Array.isArray(args.Subagents))
+    if (!args)
         return undefined;
-    return args.Subagents.map(object);
+    if (Array.isArray(args.Subagents))
+        return args.Subagents.map(object);
+    if (Array.isArray(args.subagents))
+        return args.subagents.map(object);
+    if ('Prompt' in args ||
+        'prompt' in args ||
+        'Model' in args ||
+        'model' in args ||
+        'TypeName' in args ||
+        'typeName' in args) {
+        return [args];
+    }
+    return undefined;
+}
+const SESSION_START_HOOK_PREFIX = 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.';
+const SESSION_START_HOOK_MARKER = /<SYSTEM_MESSAGE>\r?\nThe following system message was injected by a SessionStart hook:/;
+/** Antigravity injects SessionStart hook messages before a child's initial prompt. */
+function isSessionStartHookMessage(content) {
+    if (content.role !== 'user' || !Array.isArray(content.parts) || !content.parts.length)
+        return false;
+    if (content.parts.some((part) => typeof part.text !== 'string' || part.functionCall || part.functionResponse))
+        return false;
+    const text = content.parts
+        .map((part) => part.text)
+        .join('')
+        .trim();
+    return (text.startsWith(SESSION_START_HOOK_PREFIX) &&
+        SESSION_START_HOOK_MARKER.test(text) &&
+        text.endsWith('</SYSTEM_MESSAGE>') &&
+        tokens(text).length === 0);
 }
 function callKey(scope, id) {
     return JSON.stringify([scope, id]);
@@ -135,8 +164,8 @@ function childIds(value, depth = 0) {
         return [record.conversationId];
     if ('output' in record)
         return childIds(record.output, depth + 1);
-    for (const key of ['Subagents', 'subagents', 'results']) {
-        if (Array.isArray(record[key]))
+    for (const key of ['Subagents', 'subagents', 'results', 'result', 'data']) {
+        if (key in record)
             return childIds(record[key], depth + 1);
     }
     return undefined;
@@ -217,14 +246,20 @@ class SubagentRoutingBridge {
             throw new SubagentRoutingError('Ambiguous subagent model routing for this conversation.');
         return intent;
     }
-    bind(scope, token) {
+    bind(scope, token, httpModelName) {
         const intent = this.validateBinding(scope, token);
         intent.childScope = scope;
         intent.touched = this.now();
         this.expiredScopes.delete(scope);
-        this.bindings.set(scope, { token, modelName: intent.modelName, touched: this.now() });
+        const prevHttpModel = this.bindings.get(scope)?.httpModelName;
+        this.bindings.set(scope, {
+            token,
+            modelName: intent.modelName,
+            httpModelName: httpModelName ?? prevHttpModel,
+            touched: this.now(),
+        });
     }
-    prepareRequest(body, resolve) {
+    prepareRequest(body, resolve, requestModelName) {
         this.prune();
         const prepared = clone(body);
         const conversation = identifier(object(prepared.labels)?.cascade_id) ?? identifier(prepared.conversationId);
@@ -232,10 +267,22 @@ class SubagentRoutingBridge {
             scope: conversation ? `conversation:${conversation}` : `request:${(0, crypto_1.randomUUID)()}`,
             stable: Boolean(conversation),
             requestId: (0, crypto_1.randomUUID)(),
+            httpModelName: requestModelName,
         };
         const contents = prepared.contents || [];
-        const firstUser = contents.findIndex((content) => content.role === 'user' &&
-            content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall));
+        let firstUser = -1;
+        for (let index = 0; index < contents.length; index++) {
+            const content = contents[index];
+            if (content.role === 'model')
+                break;
+            if (content.role === 'user' &&
+                content.parts?.some((part) => typeof part.text === 'string' && !part.functionResponse && !part.functionCall)) {
+                if (isSessionStartHookMessage(content))
+                    continue;
+                firstUser = index;
+                break;
+            }
+        }
         const routingTokens = new Set();
         for (let index = 0; index < contents.length; index++) {
             const content = contents[index];
@@ -263,9 +310,15 @@ class SubagentRoutingBridge {
             const intent = this.requireMarker(token);
             if (intent.scope === context.scope)
                 throw new SubagentRoutingError('A subagent route cannot replace its parent conversation model.');
+            if (intent.inherited &&
+                requestModelName &&
+                requestModelName !== intent.modelName &&
+                requestModelName !== intent.parentHttpModelName) {
+                intent.modelName = this.requireBoundModel(requestModelName, resolve);
+            }
             modelName = this.requireBoundModel(intent.modelName, resolve);
             if (context.stable)
-                this.bind(context.scope, token);
+                this.bind(context.scope, token, requestModelName);
             intent.touched = this.now();
         }
         if (!modelName && context.stable) {
@@ -275,6 +328,8 @@ class SubagentRoutingBridge {
             if (binding) {
                 this.requireMarker(binding.token).touched = this.now();
                 modelName = this.requireBoundModel(binding.modelName, resolve);
+                if (binding.httpModelName)
+                    context.httpModelName = binding.httpModelName;
                 binding.touched = this.now();
             }
         }
@@ -297,14 +352,27 @@ class SubagentRoutingBridge {
                     continue;
                 for (const key of ['parameters', 'parametersJsonSchema']) {
                     const parameters = object(clone(declaration[key]));
-                    const array = object(object(parameters?.properties)?.Subagents);
-                    const properties = object(object(array?.items)?.properties);
-                    const model = object(properties?.Model);
-                    if (!model)
+                    if (!parameters)
                         continue;
-                    delete model.enum;
-                    model.description = DESCRIPTION;
-                    declaration[key] = parameters;
+                    let changed = false;
+                    // Batched form: parameters.properties.Subagents.items.properties.Model
+                    const array = object(object(parameters.properties)?.Subagents) ?? object(object(parameters.properties)?.subagents);
+                    const arrayModel = object(object(object(array?.items)?.properties)?.Model) ??
+                        object(object(object(array?.items)?.properties)?.model);
+                    if (arrayModel) {
+                        delete arrayModel.enum;
+                        arrayModel.description = DESCRIPTION;
+                        changed = true;
+                    }
+                    // Flat form: parameters.properties.Model
+                    const directModel = object(object(parameters.properties)?.Model) ?? object(object(parameters.properties)?.model);
+                    if (directModel) {
+                        delete directModel.enum;
+                        directModel.description = DESCRIPTION;
+                        changed = true;
+                    }
+                    if (changed)
+                        declaration[key] = parameters;
                 }
             }
         }
@@ -323,13 +391,20 @@ class SubagentRoutingBridge {
                     let expired = false;
                     for (let index = 0; index < entries.length; index++) {
                         const entry = entries[index];
-                        if (!entry || typeof entry.Prompt !== 'string')
+                        if (!entry)
+                            continue;
+                        if (typeof entry.Prompt !== 'string' && typeof entry.prompt === 'string') {
+                            entry.Prompt = entry.prompt;
+                        }
+                        if (typeof entry.Prompt !== 'string')
                             continue;
                         const entryTokens = tokens(entry.Prompt);
                         if (entryTokens.length > 1)
                             throw new SubagentRoutingError('Ambiguous subagent routing in conversation history.');
                         for (const token of entryTokens) {
                             entry.Prompt = stripMarker(entry.Prompt, token);
+                            if (typeof entry.prompt === 'string')
+                                entry.prompt = stripMarker(entry.prompt, token);
                             const state = this.markers.get(token);
                             // Restarted/expired history must not lock the parent out of
                             // starting a fresh child. Only current child ingress fails closed.
@@ -337,14 +412,24 @@ class SubagentRoutingBridge {
                                 expired = true;
                                 continue;
                             }
-                            if (context.stable && state.scope !== context.scope)
-                                throw new SubagentRoutingError('Subagent tool history belongs to another parent conversation.');
+                            if (context.stable && state.scope !== context.scope) {
+                                // Side-question (/btw) or forked conversations inherit a copy of the
+                                // parent's invoke_subagent history under a new scope. Strip the marker
+                                // and skip routing/binding it instead of rejecting the conversation.
+                                expired = true;
+                                continue;
+                            }
                             markerStates.push(state);
                             entryMarkers.set(index, token);
-                            if (state.selector === undefined)
+                            if (state.selector === undefined) {
                                 delete entry.Model;
-                            else
+                                delete entry.model;
+                            }
+                            else {
                                 entry.Model = state.selector;
+                                if ('model' in entry)
+                                    entry.model = state.selector;
+                            }
                             state.touched = this.now();
                         }
                     }
@@ -379,12 +464,20 @@ class SubagentRoutingBridge {
                         if (!entry || !intent.token)
                             continue;
                         const state = this.requireMarker(intent.token);
-                        if (intent.selector === undefined)
+                        if (intent.selector === undefined) {
                             delete entry.Model;
-                        else
+                            delete entry.model;
+                        }
+                        else {
                             entry.Model = intent.selector;
+                            if ('model' in entry)
+                                entry.model = intent.selector;
+                        }
                         if (typeof entry.Prompt === 'string')
                             entry.Prompt = stripMarker(entry.Prompt, intent.token);
+                        if (typeof entry.prompt === 'string' && entry.prompt !== entry.Prompt) {
+                            entry.prompt = stripMarker(entry.prompt, intent.token);
+                        }
                         state.touched = this.now();
                     }
                     saved.touched = this.now();
@@ -445,17 +538,20 @@ class SubagentRoutingBridge {
         const intents = entries.map((entry) => {
             if (!entry)
                 return {};
-            if (entry.Model !== undefined && typeof entry.Model !== 'string')
+            const rawModel = entry.Model ?? entry.model;
+            if (rawModel !== undefined && typeof rawModel !== 'string')
                 throw new SubagentRoutingError('A subagent Model must be a built-in tier or an exact configured model name.', 400);
-            const selector = typeof entry?.Model === 'string' ? entry.Model.trim() : '';
+            const selector = typeof rawModel === 'string' ? rawModel.trim() : '';
             const inherited = (!selector || selector === 'inherit') && context.modelName;
             if (!inherited && (!selector || TIERS.has(selector)))
                 return {};
-            if (typeof entry.Prompt !== 'string')
+            const rawPrompt = entry.Prompt ?? entry.prompt;
+            if (typeof rawPrompt !== 'string')
                 throw new SubagentRoutingError('Custom-model subagents require a text Prompt for safe routing.', 400);
             return {
-                selector: entry.Model,
+                selector: rawModel,
                 modelName: inherited ? this.requireBoundModel(inherited, resolve) : this.requireModel(selector, resolve),
+                inherited: Boolean(inherited),
             };
         });
         if (intents.filter((intent) => intent.modelName).length > Math.min(128, this.maxEntries))
@@ -472,7 +568,14 @@ class SubagentRoutingBridge {
                 const state = this.requireMarker(intent.token);
                 this.requireBoundModel(state.modelName, resolve);
                 entries[index].Model = 'inherit';
-                entries[index].Prompt += `\n\n[antigravity-subagent-route:${intent.token}]`;
+                if ('model' in entries[index])
+                    entries[index].model = 'inherit';
+                if (typeof entries[index].Prompt === 'string') {
+                    entries[index].Prompt += `\n\n[antigravity-subagent-route:${intent.token}]`;
+                }
+                if (typeof entries[index].prompt === 'string' && entries[index].prompt !== entries[index].Prompt) {
+                    entries[index].prompt += `\n\n[antigravity-subagent-route:${intent.token}]`;
+                }
             }
             call.id = previous.toolId;
             return;
@@ -491,10 +594,19 @@ class SubagentRoutingBridge {
                 toolId: id,
                 selector: intent.selector,
                 modelName: intent.modelName,
+                inherited: intent.inherited,
+                parentHttpModelName: context.httpModelName ?? context.modelName,
                 touched: this.now(),
             });
             entries[index].Model = 'inherit';
-            entries[index].Prompt += `\n\n[antigravity-subagent-route:${token}]`;
+            if ('model' in entries[index])
+                entries[index].model = 'inherit';
+            if (typeof entries[index].Prompt === 'string') {
+                entries[index].Prompt += `\n\n[antigravity-subagent-route:${token}]`;
+            }
+            if (typeof entries[index].prompt === 'string' && entries[index].prompt !== entries[index].Prompt) {
+                entries[index].prompt += `\n\n[antigravity-subagent-route:${token}]`;
+            }
         }
         this.calls.set(callKey(context.scope, id), {
             scope: context.scope,

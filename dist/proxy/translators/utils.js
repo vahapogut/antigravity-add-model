@@ -279,6 +279,35 @@ const TOOL_PARAM_NORMALIZATION = {
     },
 };
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+function expectsObjectArg(toolName, key, propSchema) {
+    const schema = propSchema && typeof propSchema === 'object' && !Array.isArray(propSchema)
+        ? propSchema
+        : undefined;
+    if (typeof schema?.type === 'string') {
+        return schema.type.toLowerCase() === 'object';
+    }
+    if (Array.isArray(schema?.type)) {
+        const types = schema.type.filter((t) => typeof t === 'string').map((t) => t.toLowerCase());
+        if (types.length > 0)
+            return types.includes('object') && !types.includes('string');
+    }
+    return toolName === 'call_mcp_tool' && key === 'Arguments';
+}
+function parseStringifiedObjectArg(value) {
+    const trimmed = value.trim();
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}'))
+        return undefined;
+    try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return parsed;
+        }
+    }
+    catch {
+        // Keep original string when JSON parsing fails.
+    }
+    return undefined;
+}
 /**
  * Resolve explicit legacy aliases only. Live declarations take precedence over
  * historical tool signatures; arbitrary values must never become file paths.
@@ -296,35 +325,45 @@ function normalizeToolArgs(name, args, schemas) {
     }
     const config = hasOwn(TOOL_PARAM_NORMALIZATION, name) ? TOOL_PARAM_NORMALIZATION[name] : undefined;
     const normalized = { ...args };
-    if (!config)
-        return normalized;
     let properties;
     if (schemas) {
         const schema = schemas.get(name);
-        if (!schema || typeof schema !== 'object' || Array.isArray(schema))
-            return normalized;
-        const declared = schema.properties;
-        if (!declared || typeof declared !== 'object' || Array.isArray(declared))
-            return normalized;
-        properties = declared;
+        if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
+            const declared = schema.properties;
+            if (declared && typeof declared === 'object' && !Array.isArray(declared)) {
+                properties = declared;
+            }
+        }
     }
-    const rules = [
-        config,
-        ...Object.entries(TOOL_PARAM_NORMALIZATION)
-            .filter(([key]) => key.startsWith(name + '.'))
-            .map(([, value]) => value),
-    ];
-    for (const [key, value] of Object.entries(args)) {
-        // A valid caller-defined property is never renamed to a historical alias.
-        if (properties && hasOwn(properties, key))
+    if (config && (!schemas || properties)) {
+        const rules = [
+            config,
+            ...Object.entries(TOOL_PARAM_NORMALIZATION)
+                .filter(([key]) => key.startsWith(name + '.'))
+                .map(([, value]) => value),
+        ];
+        for (const [key, value] of Object.entries(args)) {
+            // A valid caller-defined property is never renamed to a historical alias.
+            if (properties && hasOwn(properties, key))
+                continue;
+            const rule = rules.find((candidate) => candidate.aliases.includes(key));
+            if (!rule || (properties && !hasOwn(properties, rule.primaryKey)))
+                continue;
+            // Keep an explicit canonical argument even if a conflicting alias follows it.
+            if (!hasOwn(normalized, rule.primaryKey))
+                normalized[rule.primaryKey] = value;
+            delete normalized[key];
+        }
+    }
+    for (const [key, value] of Object.entries(normalized)) {
+        if (typeof value !== 'string')
             continue;
-        const rule = rules.find((candidate) => candidate.aliases.includes(key));
-        if (!rule || (properties && !hasOwn(properties, rule.primaryKey)))
+        const propSchema = properties && hasOwn(properties, key) ? properties[key] : undefined;
+        if (!expectsObjectArg(name, key, propSchema))
             continue;
-        // Keep an explicit canonical argument even if a conflicting alias follows it.
-        if (!hasOwn(normalized, rule.primaryKey))
-            normalized[rule.primaryKey] = value;
-        delete normalized[key];
+        const parsed = parseStringifiedObjectArg(value);
+        if (parsed)
+            normalized[key] = parsed;
     }
     return normalized;
 }
@@ -405,6 +444,10 @@ function normalizeSchemaNode(value) {
 function normalizeToolSchema(schema) {
     const normalized = JSON.parse(JSON.stringify(schema));
     normalizeSchemaNode(normalized);
+    // Zero-argument tools can arrive as `{ type: 'object' }`. Strict OpenAI-compatible
+    // servers such as LM Studio reject a root object without `properties` (issue #35).
+    if (normalized.type === 'object' && normalized.properties === undefined)
+        normalized.properties = {};
     return normalized;
 }
 /**

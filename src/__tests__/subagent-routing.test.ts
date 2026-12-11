@@ -114,6 +114,17 @@ describe('subagent routing at the common Gemini boundary', () => {
     expect(JSON.stringify(prepared.body)).not.toContain('antigravity-subagent-route');
   });
 
+  it('allows /btw or forked conversations inheriting another parent subagent history without 409', () => {
+    const bridge = new SubagentRoutingBridge();
+    const emitted = spawn(bridge, ['custom-a'], 'parent-a');
+    const btwBody = history(emitted, { conversationId: 'child-from-parent-a' }, 'btw-side-conversation');
+    const prepared = bridge.prepareRequest(btwBody, resolve);
+    expect(prepared.modelName).toBeUndefined();
+    expect(JSON.stringify(prepared.body)).not.toContain('antigravity-subagent-route');
+    // Original parent's child marker still routes its actual child properly
+    expect(bridge.prepareRequest(child(prompt(emitted), 'actual-child'), resolve).modelName).toBe('custom-a');
+  });
+
   it.each(['live', 'restarted', 'expired'] as const)(
     'cleans two quoted child snapshots after compaction with %s routing state',
     (state) => {
@@ -388,6 +399,66 @@ describe('subagent routing at the common Gemini boundary', () => {
     expect(() => bridge.prepareRequest(body, resolve)).toThrow(/initial child prompt/);
   });
 
+  it('routes a child prompt preceded by leading SessionStart hook system messages while still blocking later markers', () => {
+    const bridge = new SubagentRoutingBridge();
+    const emitted = spawn(bridge, ['custom-a', 'custom-b']);
+    const sessionStartHook =
+      'The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n' +
+      '<SYSTEM_MESSAGE>\nThe following system message was injected by a SessionStart hook:\nYou have superpowers.\n</SYSTEM_MESSAGE>';
+    const wrappedChildPrompt =
+      'The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n' +
+      `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-04T12:46:06Z sender=parent priority=MESSAGE_PRIORITY_HIGH content=${prompt(emitted)}\n</SYSTEM_MESSAGE>`;
+
+    const body: GeminiBody = {
+      conversationId: 'child-with-hook',
+      contents: [
+        { role: 'user', parts: [{ text: sessionStartHook }] },
+        { role: 'user', parts: [{ text: wrappedChildPrompt }] },
+      ],
+    };
+    const firstTurn = bridge.prepareRequest(body, resolve);
+    expect(firstTurn.modelName).toBe('custom-a');
+    expect(JSON.stringify(firstTurn.body)).not.toContain('antigravity-subagent-route');
+    expect(firstTurn.body.contents?.[0].parts?.[0].text).toBe(sessionStartHook);
+
+    // Follow-up turn in the same child keeps the route and strips the historical marker cleanly.
+    const secondTurn = bridge.prepareRequest(
+      {
+        conversationId: 'child-with-hook',
+        contents: [
+          ...body.contents!,
+          { role: 'model', parts: [{ text: 'Working on it.' }] },
+          { role: 'user', parts: [{ text: 'Continue.' }] },
+        ],
+      },
+      resolve,
+    );
+    expect(secondTurn.modelName).toBe('custom-a');
+    expect(JSON.stringify(secondTurn.body)).not.toContain('antigravity-subagent-route');
+
+    // A later ordinary user message after an initial prompt still cannot hijack routing.
+    const hijacked: GeminiBody = {
+      conversationId: 'other-child-with-hook',
+      contents: [
+        { role: 'user', parts: [{ text: sessionStartHook }] },
+        { role: 'user', parts: [{ text: 'Initial ordinary user prompt' }] },
+        { role: 'user', parts: [{ text: prompt(emitted, 1) }] },
+      ],
+    };
+    expect(() => bridge.prepareRequest(hijacked, resolve)).toThrow(/initial child prompt/);
+
+    // A marker injected after a model turn is also rejected even if only a SessionStart hook preceded the model turn.
+    const afterModel: GeminiBody = {
+      conversationId: 'after-model-with-hook',
+      contents: [
+        { role: 'user', parts: [{ text: sessionStartHook }] },
+        { role: 'model', parts: [{ text: 'Hello' }] },
+        { role: 'user', parts: [{ text: prompt(emitted, 1) }] },
+      ],
+    };
+    expect(() => bridge.prepareRequest(afterModel, resolve)).toThrow(/initial child prompt/);
+  });
+
   it('rejects an unissued child marker and does not mutate the caller body', () => {
     const bridge = new SubagentRoutingBridge();
     const body = child('Prompt\n\n[antigravity-subagent-route:11111111-1111-4111-8111-111111111111]');
@@ -566,5 +637,112 @@ describe('subagent routing at the common Gemini boundary', () => {
     const first = bridge.rewriteCandidate(candidate(['custom-a'], 'call-1'), context, resolve);
     const repeated = bridge.rewriteCandidate(candidate(['custom-a'], 'call-1'), context, resolve);
     expect(repeated).toEqual(first);
+  });
+
+  it('relaxes flat invoke_subagent Model declarations directly on parameters.properties.Model', () => {
+    const bridge = new SubagentRoutingBridge();
+    const flatSchema = {
+      type: 'object',
+      properties: {
+        Model: { type: 'string', enum: ['inherit', 'flash_lite', 'flash', 'pro'] },
+        Prompt: { type: 'string' },
+        Role: { type: 'string' },
+        TypeName: { type: 'string' },
+      },
+      required: ['TypeName', 'Role', 'Prompt'],
+    };
+    const body: GeminiBody = {
+      ...parent(),
+      tools: [
+        {
+          functionDeclarations: [{ name: 'invoke_subagent', parameters: flatSchema }],
+        },
+      ],
+    };
+    const prepared = bridge.prepareRequest(body, resolve).body;
+    const tools = prepared.tools as {
+      functionDeclarations: { parameters?: typeof flatSchema }[];
+    }[];
+    expect(tools[0].functionDeclarations[0].parameters.properties.Model.enum).toBeUndefined();
+    expect(tools[0].functionDeclarations[0].parameters.properties.Model.description).toContain('exact saved name');
+  });
+
+  it('rewrites and routes flat invoke_subagent tool calls and restores history', () => {
+    const bridge = new SubagentRoutingBridge();
+    const context = bridge.prepareRequest(parent(), resolve).context;
+    const flatCall = {
+      content: {
+        role: 'model',
+        parts: [
+          {
+            functionCall: {
+              name: 'invoke_subagent',
+              args: {
+                TypeName: 'research',
+                Role: 'Researcher',
+                Model: 'custom-a',
+                Prompt: 'Perform deep research',
+              },
+            },
+          },
+        ],
+      },
+    };
+    const rewritten = bridge.rewriteCandidate(flatCall, context, resolve);
+    const rewrittenCall = rewritten.content.parts[0].functionCall as {
+      name: string;
+      args: { Model: string; Prompt: string; TypeName: string; Role: string };
+    };
+    // The emitted Model must be rewritten to 'inherit' so Antigravity validator does not reject it
+    expect(rewrittenCall.args.Model).toBe('inherit');
+    expect(rewrittenCall.args.Prompt).toContain('Perform deep research');
+    expect(rewrittenCall.args.Prompt).toContain('[antigravity-subagent-route:');
+
+    // Child initial prompt routes to the custom model
+    const childReq = child(rewrittenCall.args.Prompt);
+    const childPrepared = bridge.prepareRequest(childReq, resolve);
+    expect(childPrepared.modelName).toBe('custom-a');
+    expect(childPrepared.body.contents[0].parts[0].text).toBe('Perform deep research');
+
+    // History replay restores the custom Model so parent does not retry
+    const historyBody: GeminiBody = {
+      ...parent(),
+      contents: [...parent().contents, rewritten.content],
+    };
+    const restored = bridge.prepareRequest(historyBody, resolve);
+    const restoredCall = restored.body.contents[1].parts[0].functionCall as {
+      args: { Model: string; Prompt: string };
+    };
+    expect(restoredCall.args.Model).toBe('custom-a');
+    expect(restoredCall.args.Prompt).toBe('Perform deep research');
+  });
+  describe('incoming HTTP model for inherited subagents', () => {
+    function inheritedChild(parentModel: string, selector?: string) {
+      const bridge = new SubagentRoutingBridge();
+      const context = bridge.prepareRequest(parent('parent'), resolve, parentModel).context;
+      context.modelName = parentModel;
+      const rewritten = bridge.rewriteCandidate(candidate([selector]), context, resolve);
+      return { bridge, rewritten };
+    }
+
+    it('honors a distinct incoming custom model and keeps it on later turns', () => {
+      const { bridge, rewritten } = inheritedChild('custom-a');
+      const first = bridge.prepareRequest(child(prompt(rewritten)), resolve, 'custom-b');
+      expect(first.modelName).toBe('custom-b');
+      const later = bridge.prepareRequest(child('Follow-up'), resolve, 'custom-b');
+      expect(later.modelName).toBe('custom-b');
+    });
+
+    it('keeps the parent model when the incoming model matches the parent or is absent', () => {
+      const same = inheritedChild('custom-a');
+      expect(same.bridge.prepareRequest(child(prompt(same.rewritten)), resolve, 'custom-a').modelName).toBe('custom-a');
+      const absent = inheritedChild('custom-a');
+      expect(absent.bridge.prepareRequest(child(prompt(absent.rewritten)), resolve).modelName).toBe('custom-a');
+    });
+
+    it('does not let the incoming model override an explicit subagent model', () => {
+      const { bridge, rewritten } = inheritedChild('custom-a', 'custom-c');
+      expect(bridge.prepareRequest(child(prompt(rewritten)), resolve, 'custom-b').modelName).toBe('custom-c');
+    });
   });
 });

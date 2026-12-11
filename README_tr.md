@@ -31,6 +31,8 @@
 
 Antigravity'nin yerleşik modellerinin yanına harici API sağlayıcıları ve yerel modeller ekle. Ayarlardan yapılandır, sohbetin model seçicisinden modeller arasında geçiş yap. İstersen istekleri; geçmiş, yedek sağlayıcılar ve tarayıcı paneli sunan bir ağ geçidi üzerinden yönlendir.
 
+Claude da mı kullanıyorsun? [Claude Desktop & Claude Code CLI Custom Model Enabler](https://github.com/vahapogut/claude-add-model) projesiyle kendi modellerini Claude Desktop ve Claude Code CLI içinde kullanabilirsin.
+
 Bu belge Türkçedir. Bağlantı verilen ayrıntılı teknik rehberler İngilizcedir; düğme ve seçenek adları arayüzde göründüğü haliyle korunmuştur.
 
 > [!IMPORTANT]

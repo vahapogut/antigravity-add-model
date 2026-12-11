@@ -459,6 +459,28 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.input('agy-thinking-budget').value).toBe('8192');
   });
 
+  it('defaults Orchestrator/Executor dropdown opt-in to off and round-trips nativeRoles', async () => {
+    const f = await fixture(undefined, [model]);
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.input('agy-native-roles').value).toBe('');
+
+    f.input('agy-native-roles', 'orchestrator');
+    await f.click('Save model');
+    expect(f.getModels()[0].nativeRoles).toEqual(['orchestrator']);
+
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.input('agy-native-roles').value).toBe('orchestrator');
+    f.input('agy-native-roles', 'orchestrator,executor');
+    await f.click('Save model');
+    expect(f.getModels()[0].nativeRoles).toEqual(['orchestrator', 'executor']);
+
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.input('agy-native-roles').value).toBe('orchestrator,executor');
+    f.input('agy-native-roles', '');
+    await f.click('Save model');
+    expect(f.getModels()[0].nativeRoles).toBeUndefined();
+  });
+
   it('round-trips the optional native compaction threshold without changing model limits or effort', async () => {
     const f = await fixture(undefined, [{
       ...model, contextWindow: 85000, maxOutputTokens: 8192,
@@ -624,10 +646,12 @@ describe('custom model settings in the preserved vendor preload', () => {
     f.input('agy-raw-url', 'true');
     f.input('agy-fallback-models', 'models/backup, models/local');
     f.input('agy-extra-body', '{"temperature":0.2}');
+    f.input('agy-system-prompt', '  Always answer in Turkish.  ');
     await f.click('Save model');
     expect(f.invoke).toHaveBeenCalledWith(
       'storage:save-custom-model',
       expect.objectContaining({
+        systemPrompt: 'Always answer in Turkish.',
         name: 'models/renamed',
         originalName: 'models/primary',
         externalModelName: 'model-a-v2',

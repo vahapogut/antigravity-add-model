@@ -1,4 +1,13 @@
 "use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.validateCandidate = validateCandidate;
+exports.validateGenerateContentResponse = validateGenerateContentResponse;
+exports.validateCloudCodeEnvelope = validateCloudCodeEnvelope;
+exports.validateCustomModel = validateCustomModel;
+exports.validateCustomModels = validateCustomModels;
+exports.validateGenerateContentRequest = validateGenerateContentRequest;
+exports.validateOpenAiChunk = validateOpenAiChunk;
+exports.validateAnthropicEvent = validateAnthropicEvent;
 /**
  * Schema Validator Module for Antigravity Proxy
  *
@@ -11,15 +20,7 @@
  * responses before they reach the frontend, improving stability
  * and preventing cryptic UI errors.
  */
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.validateCandidate = validateCandidate;
-exports.validateGenerateContentResponse = validateGenerateContentResponse;
-exports.validateCloudCodeEnvelope = validateCloudCodeEnvelope;
-exports.validateCustomModel = validateCustomModel;
-exports.validateCustomModels = validateCustomModels;
-exports.validateGenerateContentRequest = validateGenerateContentRequest;
-exports.validateOpenAiChunk = validateOpenAiChunk;
-exports.validateAnthropicEvent = validateAnthropicEvent;
+const modelCatalog_1 = require("./proxy/modelCatalog");
 const providers_1 = require("./providers");
 const modelUtils_1 = require("./proxy/modelUtils");
 /**
@@ -135,8 +136,8 @@ function validateCustomModel(model) {
     if (m.allowUnauthorized !== undefined && typeof m.allowUnauthorized !== 'boolean') {
         return { valid: false, error: 'allowUnauthorized must be a boolean' };
     }
-    if (m.apiFormat !== undefined && !['openai', 'anthropic', 'google'].includes(m.apiFormat)) {
-        return { valid: false, error: 'apiFormat must be openai, anthropic or google' };
+    if (m.apiFormat !== undefined && !['openai', 'responses', 'anthropic', 'google'].includes(m.apiFormat)) {
+        return { valid: false, error: 'apiFormat must be openai, responses, anthropic or google' };
     }
     if (m.provider === 'google-cloudcode' && m.apiFormat !== undefined && m.apiFormat !== 'google')
         return { valid: false, error: 'Google Cloud Code requires the google API format' };
@@ -144,8 +145,21 @@ function validateCustomModel(model) {
         if (m[field] !== undefined && typeof m[field] !== 'boolean')
             return { valid: false, error: `${field} must be a boolean` };
     }
+    if (m.effortGroup !== undefined) {
+        const g = m.effortGroup;
+        const ok = g && typeof g === 'object' && typeof g.id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(g.id) &&
+            typeof g.displayName === 'string' && typeof g.label === 'string' &&
+            ['low', 'medium', 'high', 'xhigh'].includes(g.suffix);
+        if (!ok)
+            return { valid: false, error: 'effortGroup needs a lowercase id, displayName, label and suffix low|medium|high|xhigh' };
+    }
     for (const field of ['reasoningEffort', 'compactionReasoningEffort']) {
-        if (m[field] !== undefined && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(m[field])) {
+        // 'max' is a valid provider effort (e.g. Meta Muse) for normal requests.
+        // Compaction stays restricted: its token-budget map has no entry for 'max'.
+        const allowed = field === 'reasoningEffort'
+            ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+            : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+        if (m[field] !== undefined && !allowed.includes(m[field])) {
             return { valid: false, error: `Invalid ${field}` };
         }
     }
@@ -179,6 +193,14 @@ function validateCustomModel(model) {
     if (m.fallbackModels !== undefined && (!Array.isArray(m.fallbackModels) || m.fallbackModels.length > 20 || m.fallbackModels.some((value) => typeof value !== 'string' || !value.trim()))) {
         return { valid: false, error: 'fallbackModels must contain up to 20 saved model names' };
     }
+    if (m.nativeRoles !== undefined) {
+        if (!Array.isArray(m.nativeRoles) ||
+            m.nativeRoles.length > 2 ||
+            m.nativeRoles.some((value) => value !== 'orchestrator' && value !== 'executor') ||
+            new Set(m.nativeRoles).size !== m.nativeRoles.length) {
+            return { valid: false, error: 'nativeRoles must contain unique values from orchestrator and executor' };
+        }
+    }
     if (m.circuitBreaker !== undefined) {
         if (!m.circuitBreaker || typeof m.circuitBreaker !== 'object' || Array.isArray(m.circuitBreaker))
             return { valid: false, error: 'circuitBreaker must be an object' };
@@ -203,11 +225,14 @@ function validateCustomModel(model) {
     if (m.extraBody !== undefined) {
         if (!m.extraBody || typeof m.extraBody !== 'object' || Array.isArray(m.extraBody))
             return { valid: false, error: 'extraBody must be an object' };
-        const reserved = ['model', 'messages', 'contents', 'system', 'systemInstruction', 'tools', 'stream'];
+        const reserved = ['model', 'messages', 'input', 'instructions', 'contents', 'system', 'systemInstruction', 'tools', 'stream'];
         for (const key of Object.keys(m.extraBody)) {
             if (reserved.includes(key))
                 return { valid: false, error: `extraBody cannot override ${key}` };
         }
+    }
+    if (m.systemPrompt !== undefined && (typeof m.systemPrompt !== 'string' || m.systemPrompt.length > 20000)) {
+        return { valid: false, error: 'systemPrompt must be text of at most 20000 characters' };
     }
     if (m.googleProject !== undefined && typeof m.googleProject !== 'string')
         return { valid: false, error: 'googleProject must be a string' };
@@ -264,6 +289,9 @@ function validateCustomModels(models) {
             return { valid: false, error: `Model[${i}]: ${result.error}` };
         }
     }
+    const conflict = (0, modelCatalog_1.effortGroupConflicts)(models)[0];
+    if (conflict)
+        return { valid: false, error: conflict.error };
     return { valid: true };
 }
 /**

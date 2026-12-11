@@ -1,3 +1,4 @@
+import type { ApiFormat } from './providers';
 export type DiagnosticOutcome = 'succeeded' | 'failed' | 'cancelled';
 export interface DiagnosticRequest {
     id: string;
@@ -21,7 +22,7 @@ export declare function beginDiagnosticRequest(input: {
 }): {
     /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
     resetUsage(): void;
-    observe(value: unknown, format: "openai" | "anthropic" | "google"): void;
+    observe(value: unknown, format: ApiFormat): void;
     finish(result: {
         outcome: DiagnosticOutcome;
         status?: number;

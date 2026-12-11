@@ -271,6 +271,36 @@ describe('real upstream HTTP routing', () => {
     );
   });
 
+  it('routes a custom Responses API endpoint and translates its SSE text stream', async () => {
+    let captured: { url?: string; payload?: Record<string, unknown> } = {};
+    const upstream = await serve(async (req, res) => {
+      captured = { url: req.url, payload: await body(req) };
+      res.setHeader('Content-Type', 'text/event-stream');
+      sse(res, { type: 'response.created', response: { id: 'response-1', status: 'in_progress' } });
+      sse(res, { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: 'OK' });
+      sse(res, {
+        type: 'response.completed',
+        response: { status: 'completed', usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 } },
+      });
+      res.end();
+    });
+    const configured = model(`${upstream}/v1/responses`, {
+      provider: 'custom',
+      apiFormat: 'responses',
+      externalModelName: 'gpt-test',
+    });
+    const response = await fetch(await proxy([configured], true));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('OK');
+    expect(captured.url).toBe('/v1/responses');
+    expect(captured.payload).toMatchObject({
+      model: 'gpt-test',
+      input: [{ type: 'message', role: 'user' }],
+      stream: true,
+    });
+    expect(captured.payload).not.toHaveProperty('messages');
+  });
+
   it.each([false, true])(
     'replays reasoning for the corrected call on the next native turn (stream=%s)',
     async (stream) => {

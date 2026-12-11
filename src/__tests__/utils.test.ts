@@ -89,6 +89,18 @@ describe('normalizeToolSchema', () => {
     },
   );
 
+  it.each(['object', 'OBJECT'])('adds empty properties to a root %s schema that declares none', (type) => {
+    expect(normalizeToolSchema({ type })).toEqual({ type: 'object', properties: {} });
+    expect(normalizeToolSchema({ type, required: [] })).toEqual({ type: 'object', properties: {}, required: [] });
+  });
+
+  it('keeps declared properties and leaves non-object root schemas without properties', () => {
+    const declared = { type: 'object', properties: { path: { type: 'string' } } };
+    expect(normalizeToolSchema(declared)).toEqual(declared);
+    expect(normalizeToolSchema({ type: 'string' })).toEqual({ type: 'string' });
+    expect(normalizeToolSchema({ anyOf: [{ type: 'string' }] })).toEqual({ anyOf: [{ type: 'string' }] });
+  });
+
   it('preserves existing numbers and non-integer constraint keywords', () => {
     const schema = { minLength: 1, maxItems: 0, minimum: '1.5', maximum: '10', multipleOf: '0.1' };
     expect(normalizeToolSchema(schema)).toEqual(schema);
@@ -307,6 +319,84 @@ describe('normalizeToolArgs', () => {
   it('should handle array args for known tools', () => {
     const result = normalizeToolArgs('view_file', ['/single.js'] as unknown as Record<string, unknown>);
     expect(result).toEqual({ AbsolutePath: '/single.js' });
+  });
+
+  it('parses stringified JSON objects for call_mcp_tool Arguments and object-typed schema properties', () => {
+    const untypedMcpSchema = new Map([
+      [
+        'call_mcp_tool',
+        {
+          type: 'object',
+          properties: {
+            ServerName: { type: 'string' },
+            ToolName: { type: 'string' },
+            Arguments: { description: 'Arguments to pass to the tool.' },
+          },
+        },
+      ],
+    ]);
+    expect(
+      normalizeToolArgs(
+        'call_mcp_tool',
+        { ServerName: 'devtools', ToolName: 'new_page', Arguments: '{"url":"https://example.com"}' },
+        untypedMcpSchema,
+      ),
+    ).toEqual({
+      ServerName: 'devtools',
+      ToolName: 'new_page',
+      Arguments: { url: 'https://example.com' },
+    });
+
+    expect(
+      normalizeToolArgs('call_mcp_tool', {
+        ServerName: 'devtools',
+        ToolName: 'new_page',
+        Arguments: '{"url":"https://example.com"}',
+      }),
+    ).toEqual({
+      ServerName: 'devtools',
+      ToolName: 'new_page',
+      Arguments: { url: 'https://example.com' },
+    });
+
+    const objectSchemas = new Map([
+      [
+        'custom_tool',
+        {
+          type: 'OBJECT',
+          properties: {
+            config: { type: 'OBJECT' },
+            optionalMeta: { type: ['object', 'null'] },
+            rawText: { type: 'STRING' },
+          },
+        },
+      ],
+    ]);
+    expect(
+      normalizeToolArgs(
+        'custom_tool',
+        { config: '{"a":1}', optionalMeta: '{"b":true}', rawText: '{"keep":"as-string"}' },
+        objectSchemas,
+      ),
+    ).toEqual({
+      config: { a: 1 },
+      optionalMeta: { b: true },
+      rawText: '{"keep":"as-string"}',
+    });
+
+    // Respects explicit string schemas and ignores non-object JSON or malformed JSON
+    const stringArgSchema = new Map([
+      ['call_mcp_tool', { type: 'object', properties: { Arguments: { type: 'string' } } }],
+    ]);
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '{"a":1}' }, stringArgSchema)).toEqual({
+      Arguments: '{"a":1}',
+    });
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '[1,2]' }, untypedMcpSchema)).toEqual({
+      Arguments: '[1,2]',
+    });
+    expect(normalizeToolArgs('call_mcp_tool', { Arguments: '{bad json}' }, untypedMcpSchema)).toEqual({
+      Arguments: '{bad json}',
+    });
   });
 });
 

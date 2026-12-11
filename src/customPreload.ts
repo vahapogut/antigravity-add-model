@@ -11,6 +11,7 @@ interface CustomModelEntry {
   externalModelName: string;
   apiFormat?: string;
   enabled?: boolean;
+  nativeRoles?: ('orchestrator' | 'executor')[];
   allowUnauthorized?: boolean;
   encrypted?: boolean;
   [key: string]: unknown;
@@ -198,6 +199,25 @@ window.addEventListener('DOMContentLoaded', () => {
     input.spellcheck = false;
     input.value = value ? JSON.stringify(value, null, 2) : '';
     input.placeholder = '{}';
+    label.append(input);
+    parent.append(label);
+    return input;
+  }
+  function textAreaField(
+    parent: HTMLElement,
+    title: string,
+    id: string,
+    value: unknown,
+    placeholder: string,
+  ): HTMLTextAreaElement {
+    const label = element('label', 'agy-field');
+    label.htmlFor = id;
+    label.append(element('span', '', title));
+    const input = element('textarea');
+    input.id = id;
+    input.rows = 3;
+    input.value = typeof value === 'string' ? value : '';
+    input.placeholder = placeholder;
     label.append(input);
     parent.append(label);
     return input;
@@ -1651,6 +1671,7 @@ function getProviderIcon(provider: string): HTMLElement {
         'agy-api-format',
         [
           ['openai', 'OpenAI compatible'],
+          ['responses', 'OpenAI Responses'],
           ['anthropic', 'Anthropic Messages'],
           ['google', 'Google Gemini'],
         ],
@@ -1867,6 +1888,34 @@ function getProviderIcon(provider: string): HTMLElement {
         ],
         mode === 'discover' ? 'true' : String(existing?.enabled !== false),
       );
+      const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+      const initialHasOrch = initialNativeRoles.includes('orchestrator');
+      const initialHasExec = initialNativeRoles.includes('executor');
+      const nativeRoles = selectField(
+        advancedGrid,
+        'Orchestrator / Executor dropdowns',
+        'agy-native-roles',
+        [
+          ['', 'Off (default)'],
+          ['orchestrator', 'Orchestrator only'],
+          ['executor', 'Executor only'],
+          ['orchestrator,executor', 'Orchestrator and Executor'],
+        ],
+        initialHasOrch && initialHasExec
+          ? 'orchestrator,executor'
+          : initialHasOrch
+            ? 'orchestrator'
+            : initialHasExec
+              ? 'executor'
+              : '',
+      );
+      advancedGrid.append(
+        element(
+          'p',
+          'agy-muted',
+          'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.',
+        ),
+      );
       advanced.append(advancedGrid);
       const fallbacks = field(
         advanced,
@@ -1876,6 +1925,13 @@ function getProviderIcon(provider: string): HTMLElement {
       );
       const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);
       const extraBody = jsonField(advanced, 'Additional request fields (JSON)', 'agy-extra-body', existing?.extraBody);
+      const systemPrompt = textAreaField(
+        advanced,
+        'System prompt (added after Antigravity’s own instructions)',
+        'agy-system-prompt',
+        existing?.systemPrompt,
+        'For example: Always answer in Turkish.',
+      );
       const breaker = existing?.circuitBreaker as
         | { enabled?: boolean; failureThreshold?: number; cooldownMs?: number }
         | undefined;
@@ -1997,6 +2053,9 @@ function getProviderIcon(provider: string): HTMLElement {
           description: description.value.trim(),
           specialty: specialty.value || undefined,
           enabled: enabled.value === 'true',
+          nativeRoles: nativeRoles.value
+            ? (nativeRoles.value.split(',') as ('orchestrator' | 'executor')[])
+            : undefined,
           apiFormat: apiFormat.value,
           googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
           googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,
@@ -2025,6 +2084,7 @@ function getProviderIcon(provider: string): HTMLElement {
             .filter(Boolean),
           customHeaders,
           extraBody: readJson(extraBody, 'Additional request fields'),
+          systemPrompt: systemPrompt.value.trim() || undefined,
           supportsVision: vision.value === '' ? undefined : vision.value === 'true',
           rawUrl: rawUrl.value === 'true',
           allowUnauthorized: tls.value === 'true',
@@ -2320,7 +2380,7 @@ function getProviderIcon(provider: string): HTMLElement {
       element(
         'p',
         'agy-muted',
-        'Sends one “Reply with OK.” request with a 32-token output limit using this model’s saved settings. Your provider may charge for the request. No conversation content is sent.',
+        'Sends one “Reply with OK.” request with a 1024-token output limit using this model’s saved settings. Your provider may charge for the request. No conversation content is sent.',
       ),
     );
     body.append(

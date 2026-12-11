@@ -104,6 +104,19 @@ window.addEventListener('DOMContentLoaded', () => {
         parent.append(label);
         return input;
     }
+    function textAreaField(parent, title, id, value, placeholder) {
+        const label = element('label', 'agy-field');
+        label.htmlFor = id;
+        label.append(element('span', '', title));
+        const input = element('textarea');
+        input.id = id;
+        input.rows = 3;
+        input.value = typeof value === 'string' ? value : '';
+        input.placeholder = placeholder;
+        label.append(input);
+        parent.append(label);
+        return input;
+    }
     function readJson(input, title) {
         if (!input.value.trim())
             return undefined;
@@ -1409,6 +1422,7 @@ window.addEventListener('DOMContentLoaded', () => {
             updateOpencodeAuth();
             const apiFormat = selectField(body, 'API format', 'agy-api-format', [
                 ['openai', 'OpenAI compatible'],
+                ['responses', 'OpenAI Responses'],
                 ['anthropic', 'Anthropic Messages'],
                 ['google', 'Google Gemini'],
             ], existing?.apiFormat || preset().apiFormat);
@@ -1490,10 +1504,27 @@ window.addEventListener('DOMContentLoaded', () => {
                 ['true', 'Enabled'],
                 ['false', 'Disabled'],
             ], mode === 'discover' ? 'true' : String(existing?.enabled !== false));
+            const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+            const initialHasOrch = initialNativeRoles.includes('orchestrator');
+            const initialHasExec = initialNativeRoles.includes('executor');
+            const nativeRoles = selectField(advancedGrid, 'Orchestrator / Executor dropdowns', 'agy-native-roles', [
+                ['', 'Off (default)'],
+                ['orchestrator', 'Orchestrator only'],
+                ['executor', 'Executor only'],
+                ['orchestrator,executor', 'Orchestrator and Executor'],
+            ], initialHasOrch && initialHasExec
+                ? 'orchestrator,executor'
+                : initialHasOrch
+                    ? 'orchestrator'
+                    : initialHasExec
+                        ? 'executor'
+                        : '');
+            advancedGrid.append(element('p', 'agy-muted', 'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.'));
             advanced.append(advancedGrid);
             const fallbacks = field(advanced, 'Fallback model configuration names (comma separated)', 'agy-fallback-models', Array.isArray(existing?.fallbackModels) ? existing.fallbackModels.join(', ') : '');
             const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);
             const extraBody = jsonField(advanced, 'Additional request fields (JSON)', 'agy-extra-body', existing?.extraBody);
+            const systemPrompt = textAreaField(advanced, 'System prompt (added after Antigravity’s own instructions)', 'agy-system-prompt', existing?.systemPrompt, 'For example: Always answer in Turkish.');
             const breaker = existing?.circuitBreaker;
             const breakerGrid = element('div', 'agy-grid');
             const breakerEnabled = selectField(breakerGrid, 'Circuit breaker', 'agy-breaker-enabled', [
@@ -1589,6 +1620,9 @@ window.addEventListener('DOMContentLoaded', () => {
                     description: description.value.trim(),
                     specialty: specialty.value || undefined,
                     enabled: enabled.value === 'true',
+                    nativeRoles: nativeRoles.value
+                        ? nativeRoles.value.split(',')
+                        : undefined,
                     apiFormat: apiFormat.value,
                     googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
                     googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,
@@ -1616,6 +1650,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         .filter(Boolean),
                     customHeaders,
                     extraBody: readJson(extraBody, 'Additional request fields'),
+                    systemPrompt: systemPrompt.value.trim() || undefined,
                     supportsVision: vision.value === '' ? undefined : vision.value === 'true',
                     rawUrl: rawUrl.value === 'true',
                     allowUnauthorized: tls.value === 'true',
@@ -1817,7 +1852,7 @@ window.addEventListener('DOMContentLoaded', () => {
     function openGenerationTest(model, onResult) {
         const { body, status } = openModal('Test model generation');
         body.append(element('p', '', `Model: ${model.displayName || model.externalModelName || model.name}`));
-        body.append(element('p', 'agy-muted', 'Sends one “Reply with OK.” request with a 32-token output limit using this model’s saved settings. Your provider may charge for the request. No conversation content is sent.'));
+        body.append(element('p', 'agy-muted', 'Sends one “Reply with OK.” request with a 1024-token output limit using this model’s saved settings. Your provider may charge for the request. No conversation content is sent.'));
         body.append(button('Run generation test', async () => {
             setStatus(status, 'Sending a short generation test…');
             try {

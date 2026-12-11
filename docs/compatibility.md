@@ -26,7 +26,8 @@ IDE 2.1.1 reported in [Issue #2](https://github.com/vahapogut/antigravity-add-mo
 | --- | --- |
 | Standalone Electron `app.asar`, entry `dist/main.js` | Validated runtime hooks; vendor APIs, certificate handling, updater and window code are retained |
 | Standalone Windows app connected to WSL | Vendor WSL behavior is retained; custom-model proxy routing applies only to local sessions |
-| Unpacked IDE `app/out` with a declared endpoint setting or verified 2.5.5 core | Separate `ide:apply`/`ide:launch` adapter; Windows 2.5.5 live chat verified |
+| Unpacked IDE `app/out` with a declared endpoint setting, verified 2.5.5 core, or verified 2.6.0 hub launcher | Separate `ide:apply`/`ide:launch` adapter. Windows 2.5.5 live chat is verified. Windows 2.6.0 is recognized by commit `9e3a5da5…` and passes the loopback proxy to the `agy` hub as `CLOUD_CODE_URL`, so the native models stay next to saved ones (this route is not yet confirmed live on Windows); restart the IDE after apply, and re-run apply after updating from a version that used `AGY_LLM_GATEWAY_URL` (#46). macOS (same commit) and Linux (`895a0667…`, `/opt/antigravity-ide`) 2.6.0 are recognized but not yet confirmed end to end. Linux 2.9.0 (`0218207…`) keeps the hub contract with a rebuilt launcher environment literal and goes through the same apply/restore flow; preflight, apply and restore were exercised on it, and the native picker, model selection and a streamed chat reply were confirmed live. The Windows 2.9.0 build has the same commit and was confirmed live on Windows 10 (#102). Windows 2.10.0 (`e7125479…`) keeps the 2.9.0 launcher literal; apply, restore, the native picker, chat and an agentic task were confirmed live on Windows 10 and 11 (#104, #105) |
+| Google Antigravity extension for VS Code (`google.google-antigravity`) | No adapter or file changes: start the proxy, then start VS Code with `CLOUD_CODE_URL` pointing at it. Based on inspecting extension 1.11.0; not yet confirmed end to end. See [VS Code extension](vscode.md) |
 | Archived IDE with an `out/main.js` entry point | Unsupported; refused without changing the application |
 | Missing or unrecognized application layout | Explicit error; no success message |
 
@@ -34,6 +35,58 @@ A matching layout and version number are not a guarantee of compatibility with
 every future Antigravity release. CI uses controlled Electron mocks and synthetic
 ASAR packages; it does not log in to Google. CI includes macOS for filesystem
 behavior, not proof of macOS IDE model generation, signing, or UI support.
+
+## Standalone 2.32 to 2.35 shared language-server defaults
+
+Since 2.32 the standalone app no longer keeps the endpoint flags in
+`dist/languageServer.js`. Before this change the installer refused these
+versions with `UNSUPPORTED_RUNTIME: dist/languageServer.js: spread arguments
+are not a recognized startup layout`, and no files were changed.
+
+There are two variants of the layout:
+
+- 2.32 and 2.33 call `baseLsArgs` with four options and list `--csrf_token`
+  as two plain entries.
+- 2.34 and later call it with three options. The CSRF flag is a conditional
+  spread, the token travels in the environment, and the host-bridge token is
+  read from stdin.
+
+Both are recognized by the same checks, and automated fixtures cover both. The
+2.32/2.33 variant was confirmed on real installations of 2.32.1 and 2.33.0
+with an earlier adapter (pull request #57); the adapter in this release has
+been run against a real 2.35.2 archive only, as described below.
+
+The Windows standalone 2.35.2 launcher builds its arguments with
+`...(0, lsDefaults_1.baseLsArgs)(...)` from `dist/lsDefaults.js`, rather than
+keeping the API endpoint literals in `dist/languageServer.js`. The installer
+recognizes this layout by inspecting the import, helper, exported HTTPS
+defaults and optional CSRF argument spread without executing vendor code.
+Unknown spreads, endpoint overrides and altered helper layouts are refused.
+
+Only the local startup argument array is redirected to the proxy. The shared
+module is left byte-for-byte intact, so other launchers and WSL keep the vendor
+defaults. Environment-based CSRF authentication and host-bridge tokens passed
+through stdin remain in the original vendor startup code.
+
+On 2026-11-27, read-only preflight passed against an installed Windows 2.35.2
+archive (SHA-256 `e057115571cf5085406d20f2427a5afac272b712ec84332c7157da0113d4b2d0`).
+The planned language-server code was exercised with stubbed process creation in
+both local and WSL modes, checking endpoints, environment authentication and
+stdin tokens. A separate copy of that real archive and its unpacked dependencies
+passed deployment, reapplication and byte-identical restoration. The installed
+archive, unpacked files and language-server binary were unchanged.
+
+After deployment to the installed application on the same date, the tester
+confirmed successful use through the native UI and reported that a request to
+exercise the agent's tools completed without observed errors. This is a manual
+user report; the exact provider/model, tool inventory and per-tool transcript
+were not recorded, so it does not establish exhaustive tool coverage or
+compatibility with every model.
+
+The automated startup harness itself uses stubbed process creation; it does not
+launch a real language-server process. Automated ASAR fixtures cover this layout
+alongside the older inline-endpoint layout. Live WSL behavior, other operating
+systems and other application versions were not tested in this verification.
 
 ## Black screen after an update
 
@@ -113,8 +166,38 @@ bash deploy_linux.sh --resources /opt/antigravity/resources
 `.app` directory. `--check` performs preflight only. Reopen the application
 manually after a successful deployment.
 
-The installer keeps version/fingerprint-specific restore data in
-`Resources/.antigravity-model-patch`. To undo its last deployment:
+The installer keeps version/fingerprint-specific restore data (a manifest and a
+copy of the original files) outside the installation, in a per-user directory:
+
+| System | Directory |
+|---|---|
+| Windows | `%LOCALAPPDATA%\antigravity-add-model\deployments\<id>` |
+| macOS | `~/Library/Application Support/antigravity-add-model/deployments/<id>` |
+| Linux | `${XDG_STATE_HOME:-~/.local/state}/antigravity-add-model/deployments/<id>` |
+
+`<id>` is derived from the resources path, so each installation has its own
+directory. `ANTIGRAVITY_ADDON_STATE_DIR` replaces the per-user directory.
+
+A system-wide Linux installation such as `/opt/antigravity` belongs to root, so
+the installer runs through `sudo`, and the per-user directory is then root's
+(`/root/.local/state/...` on distributions where `sudo` resets `HOME`). Run
+`--check`, `--restore` and the update preflight through `sudo` as well, or pass
+the same `ANTIGRAVITY_ADDON_STATE_DIR` to every run
+(`sudo env ANTIGRAVITY_ADDON_STATE_DIR=/path bash deploy_linux.sh ...`).
+Otherwise a later run finds no restore data and reports the app as already
+patched.
+
+Versions up to 2.0.x kept this data inside the installation, in
+`resources/.antigravity-model-patch`. A full copy of the app in there made the
+Windows updater fail with "Could not close Antigravity" on paths longer than
+260 characters, and restoring did not remove it (issue #66). The installer
+still reads that directory. The next deployment moves it out, and a restore
+removes it. A successful restore also removes the per-user restore data, and a
+new deployment keeps only the backup of the version that is installed. After an
+app update the old restore data no longer blocks `update:check`; the next
+deployment replaces it.
+
+To undo the last deployment:
 
 ```sh
 node scripts/deploy.mjs --restore --resources "/path/to/Resources"
@@ -134,6 +217,42 @@ requires a clean vendor reinstall; arbitrary `.backup` files are never guessed.
 After an upstream update, run `--check` again and rebuild before redeploying.
 Report a new failure with the desktop/IDE distinction, app version, OS, installer
 output, and first application error. Do not include API keys or auth headers.
+
+### macOS: patch a separate copy instead of the signed app
+
+Patching `/Applications/Antigravity.app` in place invalidates its code
+signature, so macOS may report the app as damaged. `deploy.mjs` still patches in
+place and prints a warning when the target is a macOS `.app`. As an opt-in
+alternative, build a patched copy and leave the official app untouched:
+
+```sh
+npm run build
+npm run mac:clone
+# optional: npm run mac:clone -- --source "/path/Antigravity.app" --target "/path/Copy.app"
+```
+
+The command copies the app to `~/Applications/Antigravity (add-model).app`,
+gives the copy its own `CFBundleIdentifier` (the original plus `.addmodel`) and
+its own user data folder, applies the same patch to the copy only, updates
+`ElectronAsarIntegrity` in `Info.plist` to the patched `app.asar` header hash,
+re-signs every nested bundle and Mach-O file ad hoc from the inside out with its
+original entitlements, and runs `codesign --verify --deep --strict` on the
+result. The official app is only read: the command refuses a destination that
+is, or resolves (including through symlinks) into, the official bundle, and it
+only replaces an existing destination that an earlier run created. Run it again
+after an official update to rebuild the copy.
+
+The copy is signed locally (ad hoc). It carries neither Google's signature nor
+notarization.
+
+Verified on macOS 15.7 (arm64) with official Antigravity 2.29.0: clone build,
+`codesign --verify --deep --strict` passing on the clone, and launching and using
+the clone.
+
+Not verified: how the official updater behaves inside the clone, Intel Macs, and
+other Antigravity versions. Automated tests replace `codesign` and the plist
+tools, so they cover the copy, `Info.plist` and hash logic on every platform but
+not real signing.
 
 ## Windows installer asks to close Antigravity
 
@@ -238,6 +357,18 @@ fail clearly if that port is occupied instead of silently choosing a different
 port that the binary cannot use. Normal unpatched operation retains dynamic-port
 fallback. Language-server restarts reuse the existing proxy listener; concurrent
 starts and shutdowns are coordinated so a restart does not collide with its own port.
+
+The [verified Windows 10 / standalone Antigravity 2.0.6 case](verification-windows-native-picker.md) records the observed Language Server bypass, post-patch log signatures, and the limits of that single-machine validation.
+
+## Custom models fail in API-project usage mode
+
+Antigravity can serve models through a personal Google Cloud or AI Studio project instead of a Google account subscription (the usage mode chosen during onboarding). In that mode the app sends generation requests directly to `aiplatform.googleapis.com` and not through the Cloud Code endpoints that the addon redirects. The model list still passes through the local proxy, so custom models appear in the picker, but sending a message to one fails with:
+
+```
+Could not determine Vertex model ID
+```
+
+Native Gemini models keep working in that mode. Custom models need the Google account (Cloud Code) usage mode; switch back to it in Antigravity's settings to use them. The addon does not intercept `aiplatform.googleapis.com` (issue #86).
 
 ## Provider 403/404 errors are a separate problem
 

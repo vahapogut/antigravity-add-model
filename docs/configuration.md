@@ -114,11 +114,13 @@ are supported in configuration but do not have a separate editor control.
 | `name` | Unique saved identifier, normally `models/<name>`; used by fallback references. |
 | `displayName`, `description` | Display label and optional description. |
 | `provider` | Preset ID from [providers.ts](../src/providers.ts), including `custom` and `google-cloudcode`. |
-| `apiFormat` | `openai`, `anthropic`, or `google`; determines wire format independently of the preset name. Cloud Code requires `google`. |
+| `apiFormat` | `openai`, `responses`, `anthropic`, or `google`; determines wire format independently of the preset name. `responses` is the OpenAI Responses API (`/responses`); its requests carry the whole conversation and `store: false`, which `extraBody` can override. Cloud Code requires `google`. |
 | `apiUrl`, `externalModelName` | HTTP(S) endpoint and exact upstream model ID. Do not embed credentials in URLs. |
 | `apiKey` | Provider key; empty for a local endpoint without authentication. Saved values are masked. |
 | `enabled` | Defaults to enabled; disabled models stay saved but leave the custom picker and fallback chain. |
+| `nativeRoles` | Optional array of `orchestrator` and/or `executor` (off by default). Opts an enabled model into the native Orchestrator and/or Executor dropdowns on CCPA-routed accounts. See [Orchestrator and Executor dropdowns](#orchestrator-and-executor-dropdowns). |
 | `reasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`; sent for the OpenAI format when configured. Model support varies. |
+| `effortGroup` | Optional `{ id, displayName, suffix, label }`. Entries that share an `id` appear as one picker row with a native **Thinking effort** submenu. See [Effort groups](#effort-groups). |
 | `compactionReasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh` for recognized IDE continuation summaries only. Omit to keep normal model settings. See [compaction effort](#compaction-effort). |
 | `compactionThresholdPercent` | Optional integer `10`–`90` for the native IDE checkpoint threshold. Requires an explicit, accurate `contextWindow`; blank inherits IDE behavior. See [compaction threshold](#compaction-threshold). |
 | `thinkingBudget` | Nonnegative token budget for supported Google/Anthropic requests. For Anthropic, `0` disables thinking; otherwise use at least `1024` and less than the output limit. |
@@ -130,6 +132,7 @@ are supported in configuration but do not have a separate editor control.
 | `circuitBreaker` | `enabled`, `failureThreshold`, `cooldownMs`; default threshold `3`, cooldown `30000` ms. |
 | `customHeaders` | Object of string header values. Reserved transport headers and line breaks are rejected. |
 | `extraBody` | Additional JSON request fields; cannot replace model/messages/contents/system/tools/stream routing fields. Ordinary exported configuration, not secret storage. |
+| `systemPrompt` | Text of up to 20000 characters added after Antigravity's own system instruction for this model, for example `Always answer in Turkish.` Antigravity's instruction is never replaced, because it carries the agent and tool rules. Each fallback model uses its own prompt. Counts toward the context window. |
 | `rawUrl` | Use the exact request URL instead of protocol path normalization. |
 | `supportsVision`, `supportsThinking` | Advertised capability overrides. Thinking capability is JSON/import; these flags do not add upstream capabilities. |
 | `allowUnauthorized` | Disable certificate verification for this model only; leave false for normal endpoints. |
@@ -138,7 +141,11 @@ are supported in configuration but do not have a separate editor control.
 
 Timeout/budget fields accept `1`–`3600000` milliseconds. Context limiting uses a
 rough token estimate and removes whole oldest turns while preserving
-supported tool exchanges. The proxy refuses a latest turn that still cannot fit.
+supported tool exchanges. The proxy refuses a latest turn that still cannot fit;
+the error gives the estimate and the room left. The room for output comes off
+`contextWindow` first: `maxOutputTokens` when set, otherwise the request's own
+limit, capped at the output limit advertised for this model (a subagent started
+from a built-in Gemini parent asks for Gemini's limit).
 Retries and fallback stop after output starts; they do not duplicate an already
 streamed answer. Renaming/deleting a model updates its saved fallback references.
 For parallel workloads, see [fallback chains for rate-limited providers](providers.md#fallback-chains-for-rate-limited-providers)
@@ -147,6 +154,53 @@ for worked examples, retry timing and the separate MCP delegation behavior.
 Old DeepSeek, Kimi, Fireworks, LM Studio, and llama.cpp entries without
 `apiFormat` retain their historical Anthropic format. Select the intended format
 explicitly when migrating a configuration.
+
+## Orchestrator and Executor dropdowns
+
+Custom models are off by default for Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns. To opt an enabled model in, select the desired role under **Advanced settings → Orchestrator / Executor dropdowns**, or set `nativeRoles` in JSON import:
+
+```json
+{
+  "nativeRoles": ["orchestrator", "executor"]
+}
+```
+
+When at least one enabled model opts in, the local proxy intercepts `/v1internal:listExperiments` on the existing Cloud Code boundary (using the same account route as `/v1internal:fetchAvailableModels`) and appends only the opted-in models' catalog IDs to the `orchestrator-model-roles` experiment flag without modifying any other flag, ordering, or account routing. When no enabled model opts in, `/v1internal:listExperiments` is forwarded unchanged.
+
+**AICode-routed accounts:** Accounts that Google routes to AICode fetch experiment flags directly from `aicode.googleapis.com` rather than the Cloud Code endpoint, so the native Orchestrator and Executor dropdowns will not list custom models on those accounts.
+
+Status: issue #85 confirmed this on an AICode-routed account (standalone 2.35.0): `nativeRoles` is saved and `listExperiments` is intercepted, but the dropdowns list native models only. The addon does not switch accounts away from AICode and does not intercept `aicode.googleapis.com`, so this will not change.
+
+To check your account, look for `CCPA routed this account to AICode` or `UseAICodeMendel routing switch changed: false -> true` in `language_server.log`. On such an account the custom models can show up in the dropdowns for a moment, until the AICode flags arrive. A choice made in that moment may then not be used (issue #89). The dropdowns have not yet been confirmed on a Cloud Code-routed account; please report the result in issue #75.
+
+## Effort groups
+
+Native Gemini models appear as one picker row with a **Thinking effort** submenu. A custom model that you want at several efforts otherwise needs one row per effort. To fold them into one row, save one entry per effort and give them the same `effortGroup.id`:
+
+```json
+[
+  {
+    "name": "models/luna-low",
+    "externalModelName": "gpt-6-luna",
+    "reasoningEffort": "low",
+    "effortGroup": { "id": "luna", "displayName": "gpt-6-luna", "suffix": "low", "label": "Low" }
+  },
+  {
+    "name": "models/luna-high",
+    "externalModelName": "gpt-6-luna",
+    "reasoningEffort": "high",
+    "effortGroup": { "id": "luna", "displayName": "gpt-6-luna", "suffix": "high", "label": "High" }
+  }
+]
+```
+
+- `id` is a lowercase slug (`a-z`, `0-9`, `-`). The row's `groupedModels` key is `custom-<id>` and each entry's catalog ID is `custom-<id>-<suffix>`, so a group can never replace a native model or native group.
+- Two models with the same `id` and `suffix`, or a group ID that equals another custom model's catalog ID, are rejected when you save or import. If `custom_models.json` is edited by hand into that state, the proxy logs a warning and shows the affected models as separate rows without the group.
+- `suffix` is `low`, `medium`, `high` or `xhigh`. The submenu lists levels in that order.
+- `displayName` is the row label. `label` is the submenu text for this level.
+- The proxy advertises each entry with the native `thinkingLevel` (low 1, medium 2, high 3, xhigh 100) and adds the group to the catalog's `groupedModels`, next to the native groups.
+- The IDE sends `thinkingBudget: 0` for custom models, so the level is not read back from the request. Each entry sends its own `reasoningEffort`. Set it on every entry.
+- Changing an entry's `id` or `suffix` changes its catalog ID. A chat that is open on the old ID then fails with `404 Requested entity was not found`; start a new chat.
 
 ## Compaction threshold
 
@@ -538,10 +592,11 @@ attempts are excluded from token totals. Elapsed time covers the whole request.
 Prompt text, response text, request URLs and credentials are not retained.
 
 **Test generation (uses quota)** in the model editor sends the fixed prompt
-`Reply with OK.` with a 32-token output budget, a 30-second limit, no tools,
+`Reply with OK.` with a 1024-token output budget, a 30-second limit, no tools,
 retries or fallback models. It exercises the same request translation as normal
-chat and reports whether generated text was received. Some reasoning models need
-a larger minimum output budget and can fail this small test despite being usable.
+chat and reports whether generated text was received. The budget leaves room for
+reasoning models that think before answering; other models stop after replying.
+A reply that contains only reasoning and no answer text still counts as a failure.
 **Test connection** still checks the provider's catalog/authentication without
 requesting generation.
 

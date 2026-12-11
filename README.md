@@ -38,8 +38,13 @@ Add external API providers and local models alongside Antigravity's built-in mod
 > - **Native UI & usage/context limits:** bilingual (EN/ES) chat picker integration (`28px` search bar, generation test dot, quota gauge, specialty pill, context window), `Settings → Models → Other models` integration with capacity/usage chips, and the 3 composer rings (real context %, 5h quota, weekly quota).
 > - **UTF-8 BOM resilience** for `custom_models.json` / `custom_model_identities.json` and default Ollama + OpenCode starter models.
 
+Also interested in Claude? Explore [Claude Desktop & Claude Code CLI Custom Model Enabler](https://github.com/vahapogut/claude-add-model), the sister project for custom models in Claude Desktop and Claude Code CLI.
+
 > [!IMPORTANT]
 > The **standalone Electron desktop agent** uses the additive installer below. The separate **VS Code-based Antigravity IDE** uses its own [settings adapter and local web manager](docs/ide.md). Windows IDE **2.5.5** sign-in, native model selection and streamed chat were verified with a local OpenAI-compatible provider; see the [validation results](docs/ide.md#validation-boundary). Custom-model routing applies to local sessions; the vendor's WSL routing is preserved. Check [compatibility](docs/compatibility.md) before installing.
+
+> [!WARNING]
+> **Terms of service and risk.** This is an unofficial addon, not affiliated with or endorsed by Google. It changes how Antigravity runs: Antigravity's Cloud Code traffic goes through a local proxy, which forwards native Google model requests with your Antigravity sign-in and changes the model list Antigravity receives. The optional Google account pool also signs in and calls Cloud Code from the addon itself. Google's terms for Antigravity may not allow this, and Google may suspend Antigravity access for accounts that use it. Read the current terms and decide for yourself; you use the addon at your own risk.
 
 ## Quick links
 
@@ -134,6 +139,10 @@ npm run build
 ```
 
 Already have the repository? Update your checkout, then run the dependency and build commands again.
+
+Using the **Google Antigravity extension in VS Code**? No installer is needed:
+start the proxy and open VS Code with `CLOUD_CODE_URL` set, as described in
+[VS Code extension](docs/vscode.md).
 
 Using **Antigravity IDE**? Continue with [IDE setup](docs/ide.md) instead of the
 standalone installer below. Its basic flow is:
@@ -316,11 +325,12 @@ Close the app before repair or restore. Use the Windows endpoint option when app
 | Black screen after an app update | Follow [startup recovery](docs/compatibility.md#black-screen-after-an-update); avoid restoring an arbitrary older archive. |
 | Windows installer keeps asking to close Antigravity | Follow [update preparation](docs/compatibility.md#windows-installer-asks-to-close-antigravity); collect the exact installer error if it persists. |
 | A model is missing | Check that it is enabled, saved, and using the correct provider model ID. |
+| Windows standalone 2.0.6: models missing from the native picker | Check the actual Language Server request path and the fixed-port endpoint patch; see the [verified Windows case](docs/verification-windows-native-picker.md). |
 | Provider returns 401, 403, or 404 | Check credentials, account access/location, API URL, and model availability. |
 | Port 50999 is occupied | A binary-patched Windows install needs that fixed port; ordinary unpatched operation can choose another port. |
 | TLS connection fails | Check the endpoint certificate and your trusted CA configuration. |
 
-More details: [compatibility and recovery](docs/compatibility.md) · [model configuration](docs/configuration.md)
+More details: [compatibility and recovery](docs/compatibility.md) · [Windows 2.0.6 picker verification](docs/verification-windows-native-picker.md) · [model configuration](docs/configuration.md)
 
 ## Credentials and data
 

@@ -18,9 +18,12 @@ export interface CustomModel {
     timeout?: number;
     maxRetries?: number;
     enabled?: boolean;
+    nativeRoles?: import('./proxy/modelCatalog').NativeModelRole[];
     apiFormat?: import('./providers').ApiFormat;
     fallbackModels?: string[];
-    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    /** Groups this entry with its siblings into one picker row that has a native Thinking effort submenu. */
+    effortGroup?: import('./proxy/modelCatalog').EffortGroup;
     compactionReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
     compactionThresholdPercent?: number;
     thinkingBudget?: number;
@@ -32,6 +35,8 @@ export interface CustomModel {
     customHeaders?: Record<string, string>;
     encryptedHeaders?: boolean;
     extraBody?: Record<string, unknown>;
+    /** Extra instructions appended after Antigravity's own system instruction for this model. */
+    systemPrompt?: string;
     rawUrl?: boolean;
     gateway?: boolean;
     supportsVision?: boolean;

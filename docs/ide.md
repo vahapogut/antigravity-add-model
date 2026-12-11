@@ -5,9 +5,52 @@ have different runtimes. Use these commands for the IDE; use `deploy.mjs` for th
 standalone app. The IDE adapter changes the verified `jetski.cloudCodeUrl` user
 setting and starts an independent local proxy. It does not replace vendor code.
 
-The current verified release is **Antigravity IDE 2.5.5**, based on **VS Code
-1.107.0**. `ide:check` reports these separately as `ideVersion` and `version`.
-Install the IDE edition from the [official download page](https://antigravity.google/download).
+The verified releases are **Antigravity IDE 2.5.5** and **2.6.0**, both based on
+**VS Code 1.107.0**. `ide:check` reports these separately as `ideVersion` and
+`version`. IDE 2.6.0 keeps the `jetski.cloudCodeUrl` setting and also copies that
+loopback URL into the hub process as `CLOUD_CODE_URL`. Its language server
+is the downloaded `agy` hub, not the 2.5.5 `--cloud_code_endpoint` launcher.
+With `CLOUD_CODE_URL` the hub sends account setup, the model catalog and
+generation through the proxy, so the native Google models stay in the picker
+next to saved models.
+
+Earlier versions of this adapter used `AGY_LLM_GATEWAY_URL` instead. That puts
+the hub in gateway mode, where the picker lists only saved models
+([issue #46](https://github.com/vahapogut/antigravity-add-model/issues/46)).
+After updating this repository, close the IDE and run `npm run ide:apply` again.
+It upgrades the launcher from the saved original. Until then `ide:status`
+reports `launcherUpdateNeeded: true`.
+
+On Windows, 2.6.0 detection and the launcher patch were checked live with the
+earlier gateway variable. The `CLOUD_CODE_URL` route was used live on Linux in
+[issue #42](https://github.com/vahapogut/antigravity-add-model/issues/42) but
+has not been confirmed on Windows or macOS yet. The macOS build reports the same
+release commit, and the Linux build (commit `895a0667…`, installed under
+`/opt/antigravity-ide`) is recognized from a user report. Both are accepted only
+when the launcher matches the inspected code. Please report the result in the
+issue tracker.
+
+IDE **2.7.0** (macOS build, commit `71bedb45…`,
+[issue #59](https://github.com/vahapogut/antigravity-add-model/issues/59)) keeps
+the 2.6.0 extension layout and is treated the same way: it is accepted only when
+`out/main.js` and the hub launcher contain the same inspected code as 2.6.0, and
+refused otherwise without changing files. It is recognized from a user report and
+has not been run live yet. The VS Code extension uses the same backend; see
+[VS Code extension](vscode.md).
+
+IDE **2.9.0** (Linux build, commit `0218207…`) keeps the 2.6.0 extension layout
+and the `agy` hub's `CLOUD_CODE_URL` contract, but it rebuilds the hub
+environment literal: `AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV` is inserted
+before `ANTIGRAVITY_VSCODE_HOST`, and the vscode namespace alias is `l` instead
+of `n`. The adapter therefore selects an injection from a small layout table and
+uses one only when its anchor occurs exactly once in the launcher, so 2.6.0 and
+2.7.0 builds keep their original anchor. Read-only preflight, apply, restore and
+the resulting `CLOUD_CODE_URL` value in the hub environment were exercised on
+that Linux build, and live use confirmed that the native picker lists the
+proxy's models, that selecting one works, and that a chat turn returns a
+streamed reply. A build with different launcher code is still refused without
+changing files.
+IDE **2.10.0** (Windows build, commit `e7125479`) keeps the 2.9.0 launcher environment literal, so the same `CLOUD_CODE_URL` injection applies; its `out/main.js` still reads `jetski.cloudCodeUrl` in `getBaseUrl`. Preflight accepts it only when the launcher anchor occurs exactly once, and it was exercised live on an installed Windows build. Install the IDE edition from the [official download page](https://antigravity.google/download).
 
 ## Check, configure and launch
 
@@ -31,7 +74,8 @@ requires the proxy to be running.
 
 Preflight requires recognized Antigravity product metadata and an unpacked
 `app/out/main.js` entry point. It accepts an extension that declares
-`jetski.cloudCodeUrl`, or the inspected IDE 2.5.5 core implementation. That release
+`jetski.cloudCodeUrl`, the inspected IDE 2.5.5 core implementation, or the
+inspected IDE 2.6.0 hub launcher. The 2.5.5 release
 uses the setting internally without declaring it in the extension manifest;
 preflight verifies its release commit, product/extension identity and both core
 and language-server endpoint code. Unsupported layouts fail before settings change.
@@ -74,10 +118,17 @@ as the desktop addon. **Diagnostics** shows measured recent requests;
 **Test generation** explicitly sends a small request that can consume provider
 quota. The ordinary **Test connection** continues to check connectivity/catalogs.
 
-The manager URL includes an access token in its fragment. The page moves this
-token into tab session storage; it is not sent as a URL query or logged in HTTP
-paths. Management actions require the token and the exact loopback origin.
-Keep that URL private. Generation remains available to local IDE processes;
+With `--open`, the browser receives a single-use sign-in code in the URL
+fragment. The code is valid for one minute, and the page exchanges it for the
+access token. The command then prints no management URL. If the page reports
+that it is not connected, run `proxy:start -- --open` again.
+
+Without `--open`, `proxy:start` prints a management URL with the access token in
+its fragment. Keep that URL private. In both cases the page keeps the token in
+tab session storage; it is not sent as a URL query or logged in HTTP paths.
+Management actions require the token and the exact loopback origin. A service
+started by an earlier version cannot issue sign-in codes: run `proxy:stop`, then
+start it again. Generation remains available to local IDE processes;
 the service rejects cross-origin browser requests and unrecognized Host headers.
 Use the separate authenticated [gateway](../gateway/README.md) for remote access.
 
@@ -232,7 +283,11 @@ later edits. It refuses a conflicting manual endpoint change or damaged backup.
 Keep these backups until the adapter is removed. Comments and trailing commas
 are supported; duplicate keys and malformed JSONC are rejected.
 
-Service state/logs live under `<data-dir>/.ide-proxy/`. Start is idempotent for
+Service state/logs live under `<data-dir>/.ide-proxy/`; the log file is
+`service.log` (by default `~/.gemini/antigravity/.ide-proxy/service.log`). If the
+native Google models are missing from the picker, look for a
+`Native model catalog unavailable` warning there: it names the HTTP status or
+network error. Start is idempotent for
 the same directory and port. Stop authenticates the owned instance; it does not
 kill a process just because it uses that port or an old recorded PID.
 

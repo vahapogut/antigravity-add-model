@@ -16,6 +16,105 @@ Release history preserved from the project README. Historical entries describe t
 - Cycle the pill between 5-hour, weekly and combined views on click, and show both windows, reset countdowns and per-account pool states in a hover card. External providers stay dimmed as `Externo · sin consumo`, missing buckets render as `—`, and out-of-range fractions are discarded.
 - Keep the quota read in the main process over IPC with short-lived caches: no extra daemon runs and no credential leaves the renderer. Include the new module in standalone deployment.
 
+### Unreleased — Effort groups
+
+- Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups) (#106).
+
+### Unreleased — Linux restore data under sudo, test logs
+
+- On Linux, a system-wide installation such as `/opt/antigravity` is patched through `sudo`, so its restore data goes to root's home. A later run as the user found none and only reported that the app was already patched. The error now names the directory it searched and points to running the installer the same way or setting `ANTIGRAVITY_ADDON_STATE_DIR`; [compatibility](docs/compatibility.md) describes the `sudo` case (#112).
+- The test suite no longer writes to the real Antigravity log. Outside Electron, `electron-log` used `~/.config/Antigravity/logs/main.log`, so fixture requests and a simulated "Port N is occupied" startup failure from `standalone-service.test.ts` appeared in the user's log. Tests now log to their temporary state directory (#112).
+
+### Unreleased — OpenAI Responses API format
+
+- New API format `responses` (**OpenAI Responses** in the model dialog) for endpoints that only offer the Responses API. Requests go to `/responses` and carry the whole conversation; text, reasoning summaries, function calls, usage and streaming are translated to the native format. Requests send `store: false`, because the Responses API otherwise keeps responses on the provider side while Chat Completions does not; set `store` in `extraBody` to change it. Only function tools are translated (#101).
+
+### Unreleased — IDE 2.10.0 hub launcher
+
+- Windows Antigravity IDE 2.10.0 (commit `e7125479`) keeps the 2.9.0 launcher environment literal and its `out/main.js` still reads `jetski.cloudCodeUrl` in `getBaseUrl`. Preflight accepts the release through the same single-anchor check, so `ide:apply` re-injects `CLOUD_CODE_URL` instead of failing with `UNSUPPORTED_IDE`. `ide:check` and `ide:apply` were run against an installed Windows build (#102, #104).
+
+### Unreleased — subagents from Gemini parents, SessionStart hooks, stringified tool arguments
+
+- A custom model started as a subagent from a built-in Gemini parent failed with "The latest turn, system instructions and tools exceed the configured contextWindow" while the same model worked as its own subagent. Antigravity builds that child request for the parent's model, so it asked for Gemini's output limit (about 65k tokens), and the proxy reserved all of it out of the custom model's `contextWindow` and sent it as the provider's output limit. That request limit is now capped at the output limit advertised for the custom model; a saved `maxOutputTokens` still wins. The error now also gives the estimate and the room left (#98).
+- With a `SessionStart` hook configured, every subagent routed to a custom model failed with HTTP 409 ("A subagent routing marker must belong to the initial child prompt"), because the hook's injected message came before the child's prompt. Leading hook messages are now skipped when looking for the initial prompt; markers in later messages are still rejected (#95).
+- Tool arguments that a custom model sends as a JSON string where the tool expects an object, most often `call_mcp_tool`'s `Arguments`, are parsed into an object. Parameters declared as strings, arrays and malformed JSON are left as they are (#96).
+
+### Unreleased — terms of service note
+
+- README: a note near the top says the addon is unofficial, what it changes in Antigravity's traffic (native requests forwarded with the Antigravity sign-in, the model list changed, the optional account pool calling Cloud Code itself), and that Google's terms may not allow this (#93).
+
+### Unreleased — /btw after subagents
+
+- `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
+- Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86). On AICode-routed accounts the Orchestrator and Executor dropdowns keep listing only native models, as confirmed in #85.
+
+### Unreleased — Orchestrator and Executor dropdowns (opt-in)
+
+- A saved model can opt into Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns with `nativeRoles` (`orchestrator`, `executor` or both), set under **Advanced settings** or in JSON. It is off by default (#75, #80).
+- With at least one opted-in model, the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. Without an opted-in model the request is forwarded untouched and no identities are allocated.
+- Accounts that Google routes to AICode read experiment flags elsewhere, so the dropdowns do not list custom models there. The dropdowns have not yet been checked live on a Cloud Code-routed account.
+
+### Unreleased — Max reasoning effort
+
+- The model dialog's **Reasoning effort** offered `max`, but saving it failed validation. `max` is accepted now and sent as `reasoning_effort` to OpenAI-compatible providers. The compaction effort still stops at `xhigh` (#82).
+
+### Unreleased — IDE 2.9.0
+
+- `ide:check` and `ide:apply` recognize Antigravity IDE 2.9.0 (Linux build, commit `0218207…`). The hub still reads `CLOUD_CODE_URL` and the extension layout is unchanged, but the launcher's environment literal gained `AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV` and the vscode namespace alias is `l`, so the injection anchor is now selected from a layout table instead of one fixed string. A 2.9.0 build whose launcher does not match the inspected shape is still refused without changing files.
+- Verified with read-only preflight, apply, restore and the resulting hub environment on that Linux build. Live use then confirmed the native picker, model selection and a streamed chat reply.
+
+### Unreleased — Duplicate model names and inherited subagent models
+
+- A model name that appears more than once in `custom_models.json` no longer gets a second native picker identity. Only the first entry is active, and the model list says so for the others. A blank display name falls back to the provider model ID, then to the short model name (#76).
+- An inherited subagent whose request arrives on a different custom model keeps that model instead of being switched back to the parent's model. This lets separate Orchestrator and Executor endpoints work; an explicit subagent model still takes precedence (#77).
+
+### Unreleased — IDE 2.7.0
+
+- `ide:check` and `ide:apply` recognize Antigravity IDE 2.7.0 (macOS build, commit `71bedb45…`), which keeps the 2.6.0 extension layout, instead of reporting `UNSUPPORTED_IDE` (#59). It goes through the same `out/main.js` and hub launcher checks as 2.6.0, so a 2.7.0 build with different launcher code is still refused without changes. Each known release commit is now tied to its IDE version.
+
+### Unreleased — Restore data outside the installation
+
+- The standalone installer keeps its restore data (manifest and original backup) in a per-user directory instead of `resources/.antigravity-model-patch`: `%LOCALAPPDATA%antigravity-add-model`, `~/Library/Application Support/antigravity-add-model` or `~/.local/state/antigravity-add-model`. The copy inside the installation pushed vendor paths past the 260-character Windows limit, and the Antigravity updater then failed with "Could not close Antigravity" (#66).
+- Restore data left inside the installation by 2.0.x is still read. The next deployment moves it out, and a restore removes it.
+- A successful restore removes the restore data, and a deployment keeps only the backup of the installed version. After an app update, the restore data of the replaced version no longer makes `update:check` refuse; a change to the same version is still refused.
+
+### Unreleased — Standalone 2.32 to 2.35 startup layout
+
+- Recognize the standalone launcher's shared `lsDefaults.baseLsArgs` layout instead of rejecting its spread arguments with `UNSUPPORTED_RUNTIME`. Inspect the imported module without evaluating vendor code; retain rejection of unknown spreads, endpoint overrides and altered defaults.
+- Redirect only local startup arguments, leaving `lsDefaults.js` unchanged for WSL and other launchers. Preserve environment-based CSRF and stdin host-bridge authentication, with regression coverage for the new layout and existing inline-endpoint releases.
+- Verify read-only preflight against Windows 2.35.2 and deployment/reapplication/restoration on a separate copy of its real archive. After installation, the tester reported successful native UI use and tool execution without observed errors; the exact model and per-tool results were not recorded. See [compatibility and validation scope](docs/compatibility.md#standalone-2352-shared-language-server-defaults).
+- The same checks accept the first variant of this layout in 2.32 and 2.33, where `baseLsArgs` receives four options and lists `--csrf_token` as two plain entries. Fixtures cover both variants; the 2.32/2.33 variant was confirmed on real installations with an earlier adapter (#57). Fixes the `spread arguments are not a recognized startup layout` refusal reported for 2.32 to 2.35 (#56, #62, #63, #64, #65).
+
+### Unreleased — Local hardening
+
+- Text attachments are resolved with the same local file URL check as the request translators. File URLs that name another host are rejected in both places.
+- The proxy listens on both loopback addresses (`127.0.0.1` and `[::1]`) of its port. If either side is already taken, it moves to another port in dynamic mode and reports the port as occupied when the port is fixed.
+- Saved credentials still kept in the retired `fallback:` form are re-encrypted when the configuration is loaded. The migration to the encrypted format no longer leaves `custom_models.json.bak` behind, and an existing copy that still holds a readable credential is removed on the next load.
+- `proxy:start -- --open` opens the browser manager with a single-use sign-in code that is valid for one minute, and no longer prints the management URL. Without `--open` the URL is printed as before. A service started by an earlier version must be stopped and started again before `--open` works.
+- The gateway login page falls back to `/` for a `next` value whose path starts with two slashes.
+- For IDE 2.6.0, `ide:restore` writes only that installation's launcher, and both restore and re-apply require the saved original to match the patched launcher. A mismatch stops `ide:apply` with `LAUNCHER_CHANGED`; repair or reinstall the IDE, then apply again.
+
+### Unreleased — Windows update check timeout
+
+- `update:check` and `update:prepare` now allow the Windows mutex check up to 60 seconds instead of 15. The check compiles a small C# helper through PowerShell `Add-Type` on every run, and on a busy machine that alone took longer than 15 seconds. The check then reported the mutexes as unavailable and blocked update preparation even with nothing running.
+
+### Unreleased — macOS clone command
+
+- Add `npm run mac:clone`, an opt-in command that copies the official Antigravity app to `~/Applications/Antigravity (add-model).app`, patches only the copy, gives it its own bundle identifier and user data folder, updates `ElectronAsarIntegrity` to the patched `app.asar` header hash, and re-signs it ad hoc from the inside out with the original entitlements. It refuses any destination that is or resolves into the official app, and can be re-run after an official update. See [compatibility and recovery](docs/compatibility.md).
+- `deploy.mjs` still patches in place, and now prints a warning when the target is a macOS `.app`, because patching in place invalidates its code signature.
+- Verified on macOS 15.7 (arm64) with official Antigravity 2.29.0: clone build, `codesign --verify --deep --strict` passing on the clone, and launching and using the clone. Not verified: how the official updater behaves inside the clone, Intel Macs, other Antigravity versions. Tests stub `codesign` and the plist tools, so they run on every platform without a real signed app.
+
+### Unreleased — IDE 2.6.0 native models and VS Code extension
+
+- Address [issue #46](https://github.com/vahapogut/antigravity-add-model/issues/46): pass the proxy to the IDE 2.6.0 `agy` hub as `CLOUD_CODE_URL` instead of `AGY_LLM_GATEWAY_URL`. The gateway variable switched the hub to gateway mode, so the picker listed only saved models and the native Google models disappeared. `ide:apply` upgrades a launcher patched by the earlier release from its saved original, and `ide:status` reports `launcherUpdateNeeded` until then. Managed launch sets the same variable.
+- Ask Google for the native model catalog on the same account endpoint as generation, looking up the route first when it is not known yet (for example after a proxy restart). Log the HTTP status or network error when the native catalog or Google model list is unavailable, instead of silently listing saved models only.
+- Address [issue #47](https://github.com/vahapogut/antigravity-add-model/issues/47): document the Google Antigravity extension for VS Code. Extension 1.11.0 passes VS Code's environment to the same `agy --hub` backend, so starting VS Code with `CLOUD_CODE_URL` pointing at the proxy needs no file changes. See [VS Code extension](docs/vscode.md). Neither route has been confirmed end to end on Windows yet.
+
+### Unreleased — Windows 2.0.6 native picker verification
+
+- Document the manually verified Windows 10 / standalone Antigravity 2.0.6 case where the Language Server called the hard-coded Cloud Code model-list endpoint instead of the local proxy. Record the exact post-patch request path, proxy log signatures, fixed port (50999), recovery safeguards and environment details that were not captured. The endpoint patch and binary-patch regression tests already exist; this entry adds reproducible verification notes rather than duplicating the implementation.
+>>>>>>> upstream/main
+
 ### Unreleased — Automatic workspace artifact metadata correction
 
 - Prevent custom models from classifying ordinary workspace files as artifacts by sending optional `ArtifactMetadata`. Use the current native IDE workspace paths, artifact directory and tool schema to remove the misplaced field before execution, without changing the requested path, contents or overwrite setting. Genuine artifact calls and ambiguous/custom contexts remain unchanged.

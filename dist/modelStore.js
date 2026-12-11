@@ -45,6 +45,13 @@ const fs = __importStar(require("node:fs"));
 const path = __importStar(require("node:path"));
 const node_crypto_1 = require("node:crypto");
 const schemaValidator_1 = require("./schemaValidator");
+const modelCatalog_1 = require("./proxy/modelCatalog");
+/** Two saved models must never resolve to the same effort-group catalog ID. */
+function assertNoEffortGroupConflict(models) {
+    const conflict = (0, modelCatalog_1.effortGroupConflicts)(models)[0];
+    if (conflict)
+        throw new Error(conflict.error);
+}
 function object(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
         throw new Error('Expected an object');
@@ -196,6 +203,8 @@ class ModelStore {
         const valid = (0, schemaValidator_1.validateCustomModel)(model);
         if (!valid.valid)
             throw new Error(valid.error);
+        if (Array.isArray(model.nativeRoles) && model.nativeRoles.length === 0)
+            delete model.nativeRoles;
         if (existing &&
             (model.provider !== existing.provider || new URL(model.apiUrl).origin !== new URL(existing.apiUrl).origin)) {
             if ((existing.apiKey && existing.apiKey !== 'none' && (!model.apiKey || isMaskedSecret(model.apiKey))) ||
@@ -293,6 +302,7 @@ class ModelStore {
                     model.fallbackModels = model.fallbackModels.map((name) => (name === sourceName ? target : name));
             }
         }
+        assertNoEffortGroupConflict(models);
         writeJsonAtomic(this.filename, { models });
     }
     delete(name) {
@@ -319,6 +329,7 @@ class ModelStore {
             else
                 models[index] = prepared;
         }
+        assertNoEffortGroupConflict(models);
         writeJsonAtomic(this.filename, { models });
         return incoming.length;
     }

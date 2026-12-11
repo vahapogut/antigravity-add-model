@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { validateCustomModel } from './schemaValidator';
+import { effortGroupConflicts, type CatalogIdentity } from './proxy/modelCatalog';
 
 export interface ModelEntry {
   name: string;
@@ -13,6 +14,7 @@ export interface ModelEntry {
   displayName?: string;
   description?: string;
   enabled?: boolean;
+  nativeRoles?: ('orchestrator' | 'executor')[];
   encrypted?: boolean;
   [key: string]: unknown;
 }
@@ -20,6 +22,12 @@ export interface ModelEntry {
 export interface SecretCodec {
   encryptString(value: string): string;
   decryptString(value: string): string;
+}
+
+/** Two saved models must never resolve to the same effort-group catalog ID. */
+function assertNoEffortGroupConflict(models: ModelEntry[]): void {
+  const conflict = effortGroupConflicts(models as unknown as CatalogIdentity[])[0];
+  if (conflict) throw new Error(conflict.error);
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -160,6 +168,7 @@ export class ModelStore {
     if (model.name === 'models/') throw new Error('Model name is required');
     const valid = validateCustomModel(model);
     if (!valid.valid) throw new Error(valid.error);
+    if (Array.isArray(model.nativeRoles) && model.nativeRoles.length === 0) delete model.nativeRoles;
     if (
       existing &&
       (model.provider !== existing.provider || new URL(model.apiUrl).origin !== new URL(existing.apiUrl).origin)
@@ -254,6 +263,7 @@ export class ModelStore {
           model.fallbackModels = model.fallbackModels.map((name) => (name === sourceName ? target : name));
       }
     }
+    assertNoEffortGroupConflict(models);
     writeJsonAtomic(this.filename, { models });
   }
 
@@ -279,6 +289,7 @@ export class ModelStore {
       if (index < 0) models.push(prepared);
       else models[index] = prepared;
     }
+    assertNoEffortGroupConflict(models);
     writeJsonAtomic(this.filename, { models });
     return incoming.length;
   }

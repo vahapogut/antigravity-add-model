@@ -8,6 +8,19 @@ export interface GeminiBody {
 }
 
 /**
+ * Append a model's configured system prompt after Antigravity's own system
+ * instruction. The IDE's instruction carries tool and agent rules, so it is kept
+ * first and never replaced. Returns the same body when there is nothing to add.
+ */
+export function appendModelSystemPrompt(body: GeminiBody, systemPrompt: string | undefined): GeminiBody {
+  const text = systemPrompt?.trim();
+  if (!text) return body;
+  const instruction = (body.systemInstruction ?? {}) as { parts?: unknown[]; [key: string]: unknown };
+  const parts = Array.isArray(instruction.parts) ? instruction.parts : [];
+  return { ...body, systemInstruction: { ...instruction, parts: [...parts, { text }] } };
+}
+
+/**
  * Fingerprints from the verified Antigravity IDE 2.5.5 language-server binary
  * and its observed live checkpoint request.
  * Only the final plain user turn can trigger it; quoted prompts, history, tool
@@ -90,6 +103,8 @@ function applyCompactionEffort(
       result.reasoning =
         effort === 'none' ? { ...reasoning, effort: 'none', enabled: false } : { ...reasoning, effort, enabled: true };
     else result.reasoning_effort = effort;
+  } else if (format === 'responses') {
+    result.reasoning = { ...reasoning, effort };
   } else if (format === 'anthropic') {
     if (effort === 'none') result.thinking = { type: 'disabled' };
     else {
@@ -144,6 +159,45 @@ function applyCompactionEffort(
 // the model and dimensions; base64 byte counts are not text token counts.
 const ESTIMATED_IMAGE_TOKENS = 1024;
 
+type AttachmentField = 'inlineData' | 'fileData';
+
+function isImageAttachment(field: AttachmentField, attachment: { mimeType?: unknown; fileUri?: unknown }): boolean {
+  return (
+    (typeof attachment.mimeType === 'string' && /^image\//i.test(attachment.mimeType.trim())) ||
+    (field === 'fileData' && typeof attachment.fileUri === 'string' && /^data:image\//i.test(attachment.fileUri))
+  );
+}
+
+/**
+ * Blank every image payload on a copy of the part and report how many were found.
+ * Tool media is nested in `functionResponse.parts`, so this must recurse; otherwise
+ * a base64 screenshot inside a tool result would be billed as raw text.
+ */
+function estimatePart(part: Record<string, unknown>): { part: Record<string, unknown>; images: number } {
+  let images = 0;
+  let estimatedPart = part;
+  for (const field of ['inlineData', 'fileData'] as const) {
+    const attachment = part[field] as { mimeType?: unknown; data?: unknown; fileUri?: unknown } | undefined;
+    if (!attachment || typeof attachment !== 'object') continue;
+    if (!isImageAttachment(field, attachment)) continue;
+    images += 1;
+    estimatedPart = {
+      ...estimatedPart,
+      [field]: { ...attachment, [field === 'inlineData' ? 'data' : 'fileUri']: '' },
+    };
+  }
+  const response = estimatedPart.functionResponse as { parts?: unknown } | undefined;
+  if (response && typeof response === 'object' && Array.isArray(response.parts)) {
+    const nested = response.parts.map((nestedPart) => {
+      const estimate = estimatePart((nestedPart || {}) as Record<string, unknown>);
+      images += estimate.images;
+      return estimate.part;
+    });
+    estimatedPart = { ...estimatedPart, functionResponse: { ...response, parts: nested } };
+  }
+  return { part: estimatedPart, images };
+}
+
 function estimateContextTokens(body: GeminiBody): number {
   let imageTokens = 0;
   const estimatedBody = {
@@ -151,23 +205,9 @@ function estimateContextTokens(body: GeminiBody): number {
     contents: body.contents?.map((content) => ({
       ...content,
       parts: content.parts?.map((part) => {
-        let estimatedPart = part;
-        for (const field of ['inlineData', 'fileData'] as const) {
-          const attachment = part[field] as { mimeType?: unknown; data?: unknown; fileUri?: unknown } | undefined;
-          if (!attachment || typeof attachment !== 'object') continue;
-          const isImage =
-            (typeof attachment.mimeType === 'string' && /^image\//i.test(attachment.mimeType.trim())) ||
-            (field === 'fileData' &&
-              typeof attachment.fileUri === 'string' &&
-              /^data:image\//i.test(attachment.fileUri));
-          if (!isImage) continue;
-          imageTokens += ESTIMATED_IMAGE_TOKENS;
-          estimatedPart = {
-            ...estimatedPart,
-            [field]: { ...attachment, [field === 'inlineData' ? 'data' : 'fileUri']: '' },
-          };
-        }
-        return estimatedPart;
+        const estimate = estimatePart(part as Record<string, unknown>);
+        imageTokens += estimate.images * ESTIMATED_IMAGE_TOKENS;
+        return estimate.part;
       }),
     })),
   };
@@ -189,8 +229,11 @@ export function trimContext(body: GeminiBody, contextWindow?: number, maxOutputT
     groups.shift();
     result.contents = groups.flat();
   }
-  if (estimateContextTokens(result) > budget)
-    throw new Error('The latest turn, system instructions and tools exceed the configured contextWindow.');
+  const estimate = estimateContextTokens(result);
+  if (estimate > budget)
+    throw new Error(
+      `The latest turn, system instructions and tools exceed the configured contextWindow (about ${estimate} tokens; ${budget} left after reserving ${maxOutputTokens} of ${contextWindow} for output).`,
+    );
   return result;
 }
 
@@ -202,7 +245,17 @@ export function applyRequestOptions(
   compactionEffort?: CompactionEffort,
 ): Record<string, unknown> {
   const result = { ...payload };
-  const reserved = new Set(['model', 'messages', 'contents', 'system', 'systemInstruction', 'tools', 'stream']);
+  const reserved = new Set([
+    'model',
+    'messages',
+    'input',
+    'instructions',
+    'contents',
+    'system',
+    'systemInstruction',
+    'tools',
+    'stream',
+  ]);
   for (const [key, value] of Object.entries(model.extraBody || {})) {
     if (reserved.has(key)) throw new Error(`extraBody cannot override ${key}`);
     result[key] = value;
@@ -214,6 +267,18 @@ export function applyRequestOptions(
     if (compactionEffort === undefined && model.thinkingBudget !== undefined)
       generation.thinkingConfig = { thinkingBudget: model.thinkingBudget };
     result.generationConfig = generation;
+  } else if (format === 'responses') {
+    result.stream = stream;
+    delete result.max_tokens;
+    delete result.max_completion_tokens;
+    if (model.maxOutputTokens !== undefined) result.max_output_tokens = model.maxOutputTokens;
+    if (compactionEffort === undefined && model.reasoningEffort !== undefined) {
+      const reasoning =
+        result.reasoning && typeof result.reasoning === 'object' && !Array.isArray(result.reasoning)
+          ? { ...(result.reasoning as Record<string, unknown>) }
+          : {};
+      result.reasoning = { ...reasoning, effort: model.reasoningEffort };
+    }
   } else {
     result.stream = stream;
     if (model.maxOutputTokens !== undefined) {

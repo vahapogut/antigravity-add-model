@@ -42,13 +42,20 @@ exports.supportsStreaming = supportsStreaming;
 exports.getProviderUrl = getProviderUrl;
 /** Wire-format dispatch, independent from provider branding and authentication. */
 const openai = __importStar(require("./translators/openai"));
+const responses = __importStar(require("./translators/responses"));
 const anthropic = __importStar(require("./translators/anthropic"));
 const google = __importStar(require("./translators/google"));
 const providers_1 = require("../providers");
 const artifactMetadata_1 = require("./artifactMetadata");
 function getTranslator(provider, apiFormat) {
     const format = (0, providers_1.resolveApiFormat)(provider, apiFormat);
-    return format === 'google' ? google : format === 'anthropic' ? anthropic : openai;
+    return format === 'google'
+        ? google
+        : format === 'anthropic'
+            ? anthropic
+            : format === 'responses'
+                ? responses
+                : openai;
 }
 function translateRequest(provider, body, modelName, apiFormat, stateKey) {
     const format = (0, providers_1.resolveApiFormat)(provider, apiFormat);
@@ -56,6 +63,8 @@ function translateRequest(provider, body, modelName, apiFormat, stateKey) {
         return google.mapGeminiToGoogle(body, modelName);
     if (format === 'anthropic')
         return anthropic.mapGeminiToAnthropic(body, modelName, stateKey);
+    if (format === 'responses')
+        return responses.mapGeminiToResponses(body, modelName, stateKey);
     return openai.mapGeminiToOpenAI(body, modelName, stateKey);
 }
 function translateResponse(provider, response, stateKey, apiFormat, toolSchemas, artifactContext) {
@@ -64,7 +73,9 @@ function translateResponse(provider, response, stateKey, apiFormat, toolSchemas,
         ? google.mapGoogleToGemini(response, stateKey)
         : format === 'anthropic'
             ? anthropic.mapAnthropicToGemini(response, stateKey, toolSchemas)
-            : openai.mapOpenAIToGemini(response, stateKey, toolSchemas);
+            : format === 'responses'
+                ? responses.mapResponsesToGemini(response, stateKey, toolSchemas)
+                : openai.mapOpenAIToGemini(response, stateKey, toolSchemas);
     return (0, artifactMetadata_1.normalizeArtifactResponse)(mapped, artifactContext);
 }
 function translateStreamChunk(provider, chunk, stateKey, apiFormat, streamKey, toolSchemas, artifactContext) {
@@ -73,7 +84,9 @@ function translateStreamChunk(provider, chunk, stateKey, apiFormat, streamKey, t
         ? google.mapGoogleChunkToGemini(chunk, stateKey)
         : format === 'anthropic'
             ? anthropic.mapAnthropicChunkToGemini(chunk, stateKey, streamKey, toolSchemas)
-            : openai.mapOpenAIChunkToGemini(chunk, stateKey, streamKey, toolSchemas);
+            : format === 'responses'
+                ? responses.mapResponsesChunkToGemini(chunk, stateKey, streamKey, toolSchemas)
+                : openai.mapOpenAIChunkToGemini(chunk, stateKey, streamKey, toolSchemas);
     // Normalize before customRequest records reasoning against the emitted arguments.
     return (0, artifactMetadata_1.normalizeArtifactCandidate)(mapped, artifactContext);
 }
@@ -112,10 +125,11 @@ function getProviderUrl(baseUrl, modelName, isStream, translator) {
     const url = new URL(baseUrl);
     let pathname = url.pathname.replace(/\/+$/, '');
     const anthropicFormat = translator === anthropic;
-    pathname = pathname.replace(/\/(?:chat\/completions|completions|messages)$/, '');
+    const responsesFormat = translator === responses;
+    pathname = pathname.replace(/\/(?:chat\/completions|completions|responses|messages)$/, '');
     if (!pathname)
         pathname = '/v1';
-    pathname += anthropicFormat ? '/messages' : '/chat/completions';
+    pathname += anthropicFormat ? '/messages' : responsesFormat ? '/responses' : '/chat/completions';
     url.pathname = pathname;
     return url.toString();
 }

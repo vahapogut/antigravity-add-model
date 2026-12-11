@@ -16,6 +16,47 @@ const MAX_SETTINGS = 4 * 1024 * 1024;
 // launcher, although the bundled extension does not contribute it as a setting.
 // Keep this exception limited to the official release actually inspected.
 const CORE_ENDPOINT_RELEASE = 'ecfbad74d93962fc8ca485d93ab9b4f3d4cb6cf8';
+// IDE 2.6.0 still reads jetski.cloudCodeUrl in the Electron client, but its
+// language-server hub no longer receives --cloud_code_endpoint. The `agy` hub
+// reads CLOUD_CODE_URL instead (#42), which keeps the native Cloud Code catalog
+// and generation path. Keep the exception limited to these release commits and
+// the exact launcher shape checked below. Each release commit is bound to its IDE version.
+const HUB_ENDPOINT_RELEASES = new Map([
+  // Windows build, verified live in PR #40. macOS reports the same commit (#41).
+  ['9e3a5da5d6731effd57d47d88bbe5df14ac6ccdd', '2.6.0'],
+  // Linux build reported in #42. Its launcher code matches the same anchor.
+  ['895a06674a2fc1c62bc9d2219cd28c254fb80ed7', '2.6.0'],
+  // macOS build reported in #59 with the 2.6.0 extension layout; the launcher checks below still decide.
+  ['71bedb45923debaf49871bdcb7c7d3a47918e247', '2.7.0'],
+  // Linux build of 2.9.0, which keeps the hub contract but rewrites the launcher environment literal.
+  ['021820754b38bd33967f549fa46e3962c493e320', '2.9.0'],
+  // Windows build of 2.10.0 reported here: the hub keeps the 2.9.0 environment literal and
+  // out/main.js still reads jetski.cloudCodeUrl in getBaseUrl (verified on the installed build).
+  ['e712547946e22d9e25f4b8d2c262da5f6862ac8b', '2.10.0'],
+]);
+const HUB_ENV_ANCHOR = 'AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};';
+const HUB_CLOUD_CODE_MARKER = 'agyCloudCodeUrl';
+const HUB_ENV_INJECTION = 'if(!c.CLOUD_CODE_URL){var agyCloudCodeUrl=n.workspace.getConfiguration().get("jetski.cloudCodeUrl");if(typeof agyCloudCodeUrl==="string"&&/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(agyCloudCodeUrl))c.CLOUD_CODE_URL=agyCloudCodeUrl}';
+// IDE 2.9.0 rebuilds the hub environment literal: it inserts
+// AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP_ENV before ANTIGRAVITY_VSCODE_HOST and
+// minifies the vscode namespace alias to `l`. A layout is used only when its
+// anchor occurs exactly once in the launcher.
+const HUB_ENV_ANCHOR_290 = 'ANTIGRAVITY_AUTH_SUCCESS_APP:l.env.uriScheme||"vscode"};';
+const HUB_ENV_INJECTION_290 = 'if(!c.CLOUD_CODE_URL){var agyCloudCodeUrl=l.workspace.getConfiguration().get("jetski.cloudCodeUrl");if(typeof agyCloudCodeUrl==="string"&&/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(agyCloudCodeUrl))c.CLOUD_CODE_URL=agyCloudCodeUrl}';
+const HUB_LAYOUTS = [
+  { anchor: HUB_ENV_ANCHOR, injection: HUB_ENV_INJECTION },
+  { anchor: HUB_ENV_ANCHOR_290, injection: HUB_ENV_INJECTION_290 },
+];
+/** Return the one hub environment layout whose anchor occurs exactly once, else null. */
+function hubLayout(text) {
+  const matches = HUB_LAYOUTS.filter(layout => text.split(layout.anchor).length === 2);
+  return matches.length === 1 ? matches[0] : null;
+}
+// Earlier releases injected AGY_LLM_GATEWAY_URL. That puts the hub in LLM-gateway
+// mode, whose model list replaces the native Google models (#46). Apply upgrades
+// it from the saved original launcher.
+const LEGACY_HUB_GATEWAY_MARKER = 'agyGatewayUrl';
+const LEGACY_HUB_ENV_INJECTION = 'if(!c.AGY_LLM_GATEWAY_URL){var agyGatewayUrl=n.workspace.getConfiguration().get("jetski.cloudCodeUrl");if(typeof agyGatewayUrl==="string"&&/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(agyGatewayUrl))c.AGY_LLM_GATEWAY_URL=agyGatewayUrl}';
 const exec = promisify(execFile);
 function fail(code, message) { throw Object.assign(new Error(`${code}: ${message}`), { code }); }
 function exists(filename) {
@@ -172,6 +213,103 @@ function coreEndpointSupport(app, pkg, product) {
     /const ([\w$]+)=await [\w$]+\.getCloudCodeUrl\(\);[\w$]+\.push\("--cloud_code_endpoint",\1\)/.test(launcher) &&
     launcher.includes('.push("--subclient_type","ide")');
 }
+function readBounded(filename) {
+  noLinks(filename);
+  if (!exists(filename)) return null;
+  const stat = fs.statSync(filename);
+  if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return null;
+  return fs.readFileSync(filename);
+}
+function hubLauncherPath(app) {
+  return path.join(app, 'extensions/agy/vscode/extension.js');
+}
+function hubEndpointSupport(app, pkg, product) {
+  if (pkg.version !== '1.107.0' || HUB_ENDPOINT_RELEASES.get(product.commit) !== product.ideVersion ||
+      product.nameShort !== 'Antigravity IDE' || product.applicationName !== 'antigravity-ide') return false;
+  const manifest = path.join(app, 'extensions/agy/package.json');
+  if (!exists(manifest)) return false;
+  const extension = jsonFile(manifest);
+  if (extension.name !== 'google-antigravity' || extension.publisher !== 'google' ||
+      extension.main !== './dist/extension.js') return false;
+  const core = readBounded(path.join(app, 'out/main.js'));
+  const launcher = readBounded(hubLauncherPath(app));
+  if (!core || !launcher) return false;
+  const coreText = core.toString('utf8');
+  const launcherText = launcher.toString('utf8');
+  return coreText.includes('cloudCodeUrlOverride:this._configurationService.getValue("jetski.cloudCodeUrl")') &&
+    coreText.includes('this.makePostRequest("v1internal:fetchAvailableModels",') &&
+    launcherText.includes('["--hub"') &&
+    launcherText.includes('"--app_data_dir=antigravity"') &&
+    launcherText.includes('`--csrf_token=${this.csrfToken}`') &&
+    launcherText.includes('AGY_ENABLE_HUB:"1"') &&
+    hubLayout(launcherText) !== null;
+}
+function hubInjection(original, layout) {
+  return Buffer.from(original.toString('utf8').replace(layout.anchor, layout.anchor + layout.injection));
+}
+function hubLauncherBackup(names) {
+  const backup = readBounded(path.join(names.directory, 'launcher.original.js'));
+  const text = backup?.toString('utf8');
+  if (!backup || !hubLayout(text) || text.includes(HUB_CLOUD_CODE_MARKER) || text.includes(LEGACY_HUB_GATEWAY_MARKER)) {
+    fail('BACKUP_INVALID', 'IDE hub launcher backup is missing or changed.');
+  }
+  return backup;
+}
+function syncHubLauncher(info, names) {
+  if (info.declaredBy !== 'core:antigravity-ide-2.6.0') return {};
+  const filename = hubLauncherPath(info.app);
+  const current = readBounded(filename);
+  if (!current) fail('UNSUPPORTED_IDE', 'The IDE language-server launcher was not found.');
+  const source = current.toString('utf8');
+  const backupName = path.join(names.directory, 'launcher.original.js');
+  if (source.includes(HUB_CLOUD_CODE_MARKER)) {
+    const backup = hubLauncherBackup(names);
+    const layout = hubLayout(backup.toString('utf8'));
+    if (!layout || !current.equals(hubInjection(backup, layout))) {
+      fail('LAUNCHER_CHANGED', 'The IDE launcher or its saved original was changed after patching. Repair or reinstall the IDE, then apply again.');
+    }
+    return { launcher: { path: filename, originalHash: hash(backup), patchedHash: hash(current) }, launcherChanged: false };
+  }
+  if (source.includes(LEGACY_HUB_GATEWAY_MARKER)) {
+    const backup = hubLauncherBackup(names);
+    const layout = hubLayout(backup.toString('utf8'));
+    if (!layout || !current.equals(hubInjection(backup, { anchor: layout.anchor, injection: LEGACY_HUB_ENV_INJECTION }))) {
+      fail('LAUNCHER_CHANGED', 'The IDE launcher was edited after the earlier patch. Restore or reinstall the IDE, then apply again.');
+    }
+    const patched = hubInjection(backup, layout);
+    atomic(filename, patched);
+    return { launcher: { path: filename, originalHash: hash(backup), patchedHash: hash(patched) }, launcherChanged: true };
+  }
+  const layout = hubLayout(source);
+  if (!layout) {
+    fail('UNSUPPORTED_IDE', 'This IDE launcher does not contain a verified hub environment hook.');
+  }
+  const patched = hubInjection(current, layout);
+  noLinks(backupName);
+  atomic(backupName, current);
+  try {
+    atomic(filename, patched);
+  } catch (error) {
+    if (exists(backupName)) fs.unlinkSync(backupName);
+    throw error;
+  }
+  return { launcher: { path: filename, originalHash: hash(current), patchedHash: hash(patched) }, launcherChanged: true };
+}
+function restoreHubLauncher(info, state, names) {
+  if (!state?.launcher) return false;
+  // Only this installation's launcher is ever written, and only with the original it was patched from.
+  const filename = hubLauncherPath(info.app);
+  const backup = readBounded(path.join(names.directory, 'launcher.original.js'));
+  const current = readBounded(filename);
+  if (!backup || !current || hash(backup) !== state.launcher.originalHash || hash(current) !== state.launcher.patchedHash) return false;
+  const layout = hubLayout(backup.toString('utf8'));
+  if (!layout) return false;
+  const candidates = [layout.injection, LEGACY_HUB_ENV_INJECTION]
+    .map(injection => hubInjection(backup, { anchor: layout.anchor, injection }));
+  if (!candidates.some(candidate => current.equals(candidate))) return false;
+  atomic(filename, backup);
+  return true;
+}
 export function inspectIde(options = {}) {
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
@@ -179,7 +317,7 @@ export function inspectIde(options = {}) {
   const initial = options.resources ? [path.resolve(options.resources)] : platform === 'win32'
     ? [path.join(env.LOCALAPPDATA || path.join(home, 'AppData/Local'), 'Programs/Antigravity IDE'), path.join(env.LOCALAPPDATA || path.join(home, 'AppData/Local'), 'Programs/Antigravity')]
     : platform === 'darwin' ? ['/Applications/Antigravity IDE.app', '/Applications/Antigravity.app', path.join(home, 'Applications/Antigravity IDE.app')]
-      : ['/opt/antigravity', '/usr/share/antigravity', '/usr/lib/antigravity', path.join(home, '.local/share/antigravity-ide')];
+      : ['/opt/antigravity-ide', '/opt/antigravity', '/usr/share/antigravity', '/usr/lib/antigravity', path.join(home, '.local/share/antigravity-ide')];
   const candidates = initial.flatMap(root => [root, path.join(root, 'resources'), path.join(root, 'Contents/Resources')]);
   for (const resources of candidates) {
     const app = path.join(resources, 'app');
@@ -207,6 +345,7 @@ export function inspectIde(options = {}) {
       }
     }
     if (!declaredBy && coreEndpointSupport(app, pkg, product)) declaredBy = 'core:antigravity-ide-2.5.5';
+    if (!declaredBy && hubEndpointSupport(app, pkg, product)) declaredBy = 'core:antigravity-ide-2.6.0';
     if (!declaredBy) fail('UNSUPPORTED_IDE', `This installation does not declare ${SETTING} or match a verified core endpoint implementation; no files changed.`);
     const userRoot = platform === 'win32' ? path.join(env.APPDATA || path.join(home, 'AppData/Roaming'), product.nameShort)
       : platform === 'darwin' ? path.join(home, 'Library/Application Support', product.nameShort)
@@ -242,6 +381,8 @@ function loadState(info) {
       !['prepared', 'active', 'restored'].includes(state.status) || typeof state.originalExists !== 'boolean' ||
       !HASH.test(state.originalHash) || !HASH.test(state.patchedHash) || !Number.isInteger(state.port) ||
       state.endpoint !== proxyEndpoint({ port: state.port })) fail('INVALID_STATE', 'Invalid IDE patch manifest.');
+  if (state.launcher !== undefined && (state.launcher === null || typeof state.launcher !== 'object' || typeof state.launcher.path !== 'string' ||
+      !HASH.test(state.launcher.originalHash) || !HASH.test(state.launcher.patchedHash))) fail('INVALID_STATE', 'Invalid IDE patch manifest.');
   const backup = read(names.backup);
   if (!backup || hash(backup) !== state.originalHash) fail('BACKUP_INVALID', 'Original IDE settings backup is missing or changed.');
   parseSettings(backup.toString('utf8'));
@@ -271,7 +412,12 @@ export function configureIde(options = {}) {
   const summary = { action, resources: info.resources, settings: info.settings, version: info.version,
     ideVersion: info.ideVersion, endpoint, declaredBy: info.declaredBy };
   const applied = state?.status !== 'restored' && !!state && now.endpoint === state.endpoint;
-  if (action === 'check' || action === 'status') return { ...summary, applied, status: applied ? 'configured' : state?.status === 'active' ? 'conflict' : 'unconfigured', managedEndpoint: state?.endpoint };
+  if (action === 'check' || action === 'status') {
+    const legacyLauncher = info.declaredBy === 'core:antigravity-ide-2.6.0' &&
+      !!readBounded(hubLauncherPath(info.app))?.toString('utf8').includes(LEGACY_HUB_GATEWAY_MARKER);
+    return { ...summary, applied, status: applied ? 'configured' : state?.status === 'active' ? 'conflict' : 'unconfigured',
+      managedEndpoint: state?.endpoint, ...(legacyLauncher ? { launcherUpdateNeeded: true } : {}) };
+  }
   const names = paths(info);
   noLinks(names.directory);
   fs.mkdirSync(names.directory, { recursive: true, mode: 0o700 });
@@ -288,8 +434,9 @@ export function configureIde(options = {}) {
       const original = state.backup;
       const unchangedOriginal = (state.originalExists ? now.bytes && hash(now.bytes) === state.originalHash : now.bytes === null);
       if (state.status === 'prepared' && unchangedOriginal) {
+        const launcherRestored = restoreHubLauncher(info, state, names);
         atomic(names.state, stateBytes({ ...state, status: 'restored' }));
-        return { ...summary, applied: false, status: 'restored' };
+        return { ...summary, applied: false, status: 'restored', launcherRestored };
       }
       if (now.endpoint !== state.endpoint) fail('RESTORE_REFUSED', `${SETTING} was changed outside this adapter; preserve your current settings and resolve the conflict first.`);
       const exact = now.bytes && hash(now.bytes) === state.patchedHash;
@@ -300,13 +447,14 @@ export function configureIde(options = {}) {
       if (exact && !state.originalExists) fs.unlinkSync(info.settings);
       else atomic(info.settings, restored);
       atomic(names.state, stateBytes({ ...state, status: 'restored' }));
-      return { ...summary, applied: false, status: 'restored', preservedOtherEdits: !exact };
+      return { ...summary, applied: false, status: 'restored', preservedOtherEdits: !exact, launcherRestored: restoreHubLauncher(info, state, names) };
     }
     if (state && state.status !== 'restored') {
       if (state.endpoint !== endpoint) fail('SETTINGS_CONFLICT', 'Restore the existing IDE adapter before choosing another proxy port.');
       if (now.endpoint === endpoint) {
-        if (state.status === 'prepared') atomic(names.state, stateBytes({ ...state, status: 'active' }));
-        return { ...summary, applied: true, status: 'unchanged' };
+        const { launcherChanged, ...launcher } = syncHubLauncher(info, names);
+        if (state.status === 'prepared' || launcher.launcher) atomic(names.state, stateBytes({ ...state, ...launcher, status: 'active' }));
+        return { ...summary, applied: true, status: launcherChanged ? 'updated' : 'unchanged', launcherPatched: Boolean(launcher.launcher) };
       }
       const original = state.originalExists ? now.bytes && hash(now.bytes) === state.originalHash : now.bytes === null;
       if (state.status !== 'prepared' || !original) fail('SETTINGS_CONFLICT', 'The managed IDE setting was changed outside this adapter. Restore or resolve it before applying again.');
@@ -317,12 +465,20 @@ export function configureIde(options = {}) {
       originalExists: now.bytes !== null, originalHash: hash(original), patchedHash: hash(patched),
       endpoint, port: Number(new URL(endpoint).port), version: info.version };
     checkUnchanged(info, now.bytes);
-    atomic(names.backup, original);
-    atomic(names.state, stateBytes(manifest));
-    checkUnchanged(info, now.bytes);
-    atomic(info.settings, patched);
-    atomic(names.state, stateBytes({ ...manifest, status: 'active' }));
-    return { ...summary, applied: true, status: 'configured' };
+    const launcher = syncHubLauncher(info, names);
+    const { launcherChanged, ...savedLauncher } = launcher;
+    Object.assign(manifest, savedLauncher);
+    try {
+      atomic(names.backup, original);
+      atomic(names.state, stateBytes(manifest));
+      checkUnchanged(info, now.bytes);
+      atomic(info.settings, patched);
+      atomic(names.state, stateBytes({ ...manifest, status: 'active' }));
+    } catch (error) {
+      if (launcherChanged) restoreHubLauncher(info, manifest, names);
+      throw error;
+    }
+    return { ...summary, applied: true, status: 'configured', launcherPatched: Boolean(launcher.launcher) };
   } finally { fs.closeSync(lock); fs.unlinkSync(names.lock); }
 }
 
@@ -357,14 +513,15 @@ export async function launchIde(options = {}, hooks = {}) {
   // random process occupying the configured port must never count as ready.
   const start = hooks.startService || (async () => { await exec(process.execPath, args, { windowsHide: true, timeout: 30000, maxBuffer: 256 * 1024 }); });
   await start({ port: state.port, dataDir: options.dataDir });
+  const env = info.declaredBy === 'core:antigravity-ide-2.6.0' ? { ...process.env, CLOUD_CODE_URL: state.endpoint } : undefined;
   const launch = hooks.launch || (async () => {
     // This is the interactive IDE, not the background service: SW_HIDE leaves
     // Electron's first restored window invisible on Windows.
-    const child = spawn(executable, launchArgs, { detached: true, stdio: 'ignore', windowsHide: false });
+    const child = spawn(executable, launchArgs, { detached: true, stdio: 'ignore', windowsHide: false, env });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
   });
-  await launch(executable, launchArgs);
+  await launch(executable, launchArgs, env);
   return { action: 'launch', status: 'launched', resources: info.resources, settings: info.settings, endpoint: state.endpoint };
 }
 export function parseIdeArgs(args) {
