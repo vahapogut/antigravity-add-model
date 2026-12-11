@@ -333,6 +333,20 @@ describe('standalone deployment with real ASAR fixtures', () => {
     expectNoRestoreData(f.resources);
   });
 
+  it('says where it looked for restore data when another account patched the app', async () => {
+    const f = await fixture();
+    await deploy(f);
+    // A sudo run keeps restore data in root's home, out of reach for the next run as the user.
+    const otherHome = path.join(f.root, 'other-account-state');
+    const expected = stateDirectory(f.resources, { stateHome: otherHome });
+    const error = await deploy({ ...f, stateHome: otherHome }).catch((reason: Error) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('UNSUPPORTED_RUNTIME');
+    expect((error as Error).message).toContain(`No restore data for this installation was found in ${expected}.`);
+    expect((error as Error).message).toContain('ANTIGRAVITY_ADDON_STATE_DIR');
+    expect(fs.existsSync(expected)).toBe(false);
+  });
+
   it('treats restore data of an earlier app version as obsolete after an app update', async () => {
     const f = await fixture();
     await deploy(f);

@@ -178,6 +178,15 @@ copy of the original files) outside the installation, in a per-user directory:
 `<id>` is derived from the resources path, so each installation has its own
 directory. `ANTIGRAVITY_ADDON_STATE_DIR` replaces the per-user directory.
 
+A system-wide Linux installation such as `/opt/antigravity` belongs to root, so
+the installer runs through `sudo`, and the per-user directory is then root's
+(`/root/.local/state/...` on distributions where `sudo` resets `HOME`). Run
+`--check`, `--restore` and the update preflight through `sudo` as well, or pass
+the same `ANTIGRAVITY_ADDON_STATE_DIR` to every run
+(`sudo env ANTIGRAVITY_ADDON_STATE_DIR=/path bash deploy_linux.sh ...`).
+Otherwise a later run finds no restore data and reports the app as already
+patched.
+
 Versions up to 2.0.x kept this data inside the installation, in
 `resources/.antigravity-model-patch`. A full copy of the app in there made the
 Windows updater fail with "Could not close Antigravity" on paths longer than
