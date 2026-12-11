@@ -10,6 +10,7 @@
  * responses before they reach the frontend, improving stability
  * and preventing cryptic UI errors.
  */
+import { effortGroupConflicts, type CatalogIdentity } from './proxy/modelCatalog';
 
 import { PROVIDERS, workersAiAccountPath } from './providers';
 import { COMPACTION_TOKEN_RESERVE, NATIVE_DEFAULT_CHECKPOINT_THRESHOLD, detectModelCapabilities } from './proxy/modelUtils';
@@ -147,6 +148,14 @@ export function validateCustomModel(model: unknown): ValidationResult {
   for (const field of ['enabled', 'rawUrl', 'gateway', 'supportsVision', 'supportsThinking', 'encryptedHeaders', 'encryptedGoogleAccounts']) {
     if (m[field] !== undefined && typeof m[field] !== 'boolean') return { valid: false, error: `${field} must be a boolean` };
   }
+  if (m.effortGroup !== undefined) {
+    const g = m.effortGroup as Record<string, unknown>;
+    const ok =
+      g && typeof g === 'object' && typeof g.id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(g.id) &&
+      typeof g.displayName === 'string' && typeof g.label === 'string' &&
+      ['low', 'medium', 'high', 'xhigh'].includes(g.suffix as string);
+    if (!ok) return { valid: false, error: 'effortGroup needs a lowercase id, displayName, label and suffix low|medium|high|xhigh' };
+  }
   for (const field of ['reasoningEffort', 'compactionReasoningEffort']) {
     // 'max' is a valid provider effort (e.g. Meta Muse) for normal requests.
     // Compaction stays restricted: its token-budget map has no entry for 'max'.
@@ -273,6 +282,8 @@ export function validateCustomModels(models: unknown): ValidationResult {
       return { valid: false, error: `Model[${i}]: ${result.error}` };
     }
   }
+  const conflict = effortGroupConflicts(models as CatalogIdentity[])[0];
+  if (conflict) return { valid: false, error: conflict.error };
   return { valid: true };
 }
 
