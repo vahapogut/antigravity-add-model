@@ -17,7 +17,7 @@ Release history preserved from the project README. Historical entries describe t
 
 ### Unreleased — AICode Orchestrator and Executor roles
 
-- Route the standalone app's local language server's AICode endpoint through the owned proxy and merge enabled custom models' `nativeRoles` into the `experimentConfig.experimentFlags` returned by AICode `fetchConfig`. AICode-routed accounts now keep custom models in the Orchestrator and Executor selectors after their final flags load.
+- Route the standalone app's local language server's AICode endpoint through the owned proxy and merge the enabled custom models' catalog IDs into the `experimentConfig.experimentFlags` returned by AICode `fetchConfig`. AICode-routed accounts now keep custom models in the Orchestrator and Executor selectors after their final flags load.
 - Preserve existing experiment flags, role ordering and explicit `AICODE_ENDPOINT_URL` overrides. Keep WSL and other app launchers on their existing routes. Verify both selectors and the per-conversation Orchestrator menu in standalone 2.39.0.
 
 ### Unreleased — IDE 2.10.0 hub launcher
@@ -39,10 +39,10 @@ Release history preserved from the project README. Historical entries describe t
 - `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
 - Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86).
 
-### Unreleased — Orchestrator and Executor dropdowns (opt-in)
+### Unreleased — Orchestrator and Executor dropdowns
 
-- A saved model can opt into Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns with `nativeRoles` (`orchestrator`, `executor` or both), set under **Advanced settings** or in JSON. It is off by default (#75, #80).
-- With at least one opted-in model, the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. Without an opted-in model the request is forwarded untouched and no identities are allocated.
+- Every enabled saved model appears in Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns for local conversations; adding a model is enough. `nativeRoles` (`orchestrator`, `executor` or both) narrows a model to specific roles and `[]` keeps it out of both, set under **Advanced settings** or in JSON (#75, #80).
+- When any enabled model is listed (the default), the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. When every model opts out, the request is forwarded untouched and no identities are allocated.
 - AICode-routed accounts use `AICODE_ENDPOINT_URL` and `fetchConfig` instead; see [AICode Orchestrator and Executor roles](#unreleased--aicode-orchestrator-and-executor-roles) for the complete role-list integration.
 
 ### Unreleased — Max reasoning effort

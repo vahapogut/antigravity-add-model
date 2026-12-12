@@ -1260,14 +1260,17 @@ window.addEventListener('DOMContentLoaded', () => {
                 ['true', 'Enabled'],
                 ['false', 'Disabled'],
             ], String(existing?.enabled !== false));
-            const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+            // Omitted nativeRoles means both dropdowns; only a saved array narrows the model.
+            const initialNativeRoles = Array.isArray(existing?.nativeRoles)
+                ? existing.nativeRoles
+                : ['orchestrator', 'executor'];
             const initialHasOrch = initialNativeRoles.includes('orchestrator');
             const initialHasExec = initialNativeRoles.includes('executor');
             const nativeRoles = selectField(advancedGrid, 'Orchestrator / Executor dropdowns', 'agy-native-roles', [
-                ['', 'Off (default)'],
+                ['orchestrator,executor', 'Both (default)'],
                 ['orchestrator', 'Orchestrator only'],
                 ['executor', 'Executor only'],
-                ['orchestrator,executor', 'Orchestrator and Executor'],
+                ['', 'Off'],
             ], initialHasOrch && initialHasExec
                 ? 'orchestrator,executor'
                 : initialHasOrch
@@ -1275,7 +1278,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     : initialHasExec
                         ? 'executor'
                         : '');
-            advancedGrid.append(element('p', 'agy-muted', 'Show this model in the selected Orchestrator or Executor dropdowns for local conversations.'));
+            advancedGrid.append(element('p', 'agy-muted', 'Shown in the Orchestrator and Executor dropdowns for local conversations; choose Off to hide this model from both.'));
             advanced.append(advancedGrid);
             const fallbacks = field(advanced, 'Fallback model configuration names (comma separated)', 'agy-fallback-models', Array.isArray(existing?.fallbackModels) ? existing.fallbackModels.join(', ') : '');
             const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);
@@ -1377,7 +1380,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     enabled: enabled.value === 'true',
                     nativeRoles: nativeRoles.value
                         ? nativeRoles.value.split(',')
-                        : undefined,
+                        : [],
                     apiFormat: apiFormat.value,
                     googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
                     googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,

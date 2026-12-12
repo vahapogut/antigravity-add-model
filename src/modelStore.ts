@@ -168,7 +168,7 @@ export class ModelStore {
     if (model.name === 'models/') throw new Error('Model name is required');
     const valid = validateCustomModel(model);
     if (!valid.valid) throw new Error(valid.error);
-    if (Array.isArray(model.nativeRoles) && model.nativeRoles.length === 0) delete model.nativeRoles;
+    // `nativeRoles: []` is the explicit opt-out for both dropdowns and is kept as saved.
     if (
       existing &&
       (model.provider !== existing.provider || new URL(model.apiUrl).origin !== new URL(existing.apiUrl).origin)

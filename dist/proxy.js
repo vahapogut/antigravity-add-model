@@ -502,9 +502,12 @@ function forwardCloudCodeCatalog(req, res, body, targetUrl) {
 }
 function optedInOrchestratorRoleIds() {
     const models = loadCustomModels();
-    // The language server polls listExperiments; without an opted-in model, skip the identity
+    // Every enabled model is listed in both dropdowns by default; a saved `nativeRoles`
+    // narrows the roles and an empty array keeps the model out of both dropdowns.
+    const rolesFor = (model) => Array.isArray(model.nativeRoles) ? model.nativeRoles : ['orchestrator', 'executor'];
+    // The language server polls listExperiments; when no model is listed, skip the identity
     // allocation (a file lock and a write) and forward the response untouched.
-    if (!models.some((model) => Array.isArray(model.nativeRoles) && model.nativeRoles.length > 0)) {
+    if (!models.some((model) => rolesFor(model).length > 0)) {
         return { orchestrators: [], executors: [] };
     }
     const identities = modelIdentities(models);
@@ -513,8 +516,8 @@ function optedInOrchestratorRoleIds() {
     const seenOrchestrators = new Set();
     const seenExecutors = new Set();
     for (const model of models) {
-        const roles = model.nativeRoles;
-        if (!Array.isArray(roles) || roles.length === 0)
+        const roles = rolesFor(model);
+        if (roles.length === 0)
             continue;
         const identity = identities.get(model.name);
         if (!identity?.placeholderId || !identity.catalogId)
@@ -1287,7 +1290,7 @@ function handleRequest(req, res) {
             });
             return;
         }
-        // 1b. Intercept /v1internal:listExperiments when at least one enabled model opts into nativeRoles
+        // 1b. Intercept /v1internal:listExperiments when any enabled model is listed in the role dropdowns
         if (req.url.includes('/v1internal:listExperiments')) {
             const roleIds = optedInOrchestratorRoleIds();
             if (roleIds.orchestrators.length > 0 || roleIds.executors.length > 0) {

@@ -1648,7 +1648,10 @@ window.addEventListener('DOMContentLoaded', () => {
         ],
         String(existing?.enabled !== false),
       );
-      const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
+      // Omitted nativeRoles means both dropdowns; only a saved array narrows the model.
+      const initialNativeRoles = Array.isArray(existing?.nativeRoles)
+        ? existing.nativeRoles
+        : ['orchestrator', 'executor'];
       const initialHasOrch = initialNativeRoles.includes('orchestrator');
       const initialHasExec = initialNativeRoles.includes('executor');
       const nativeRoles = selectField(
@@ -1656,10 +1659,10 @@ window.addEventListener('DOMContentLoaded', () => {
         'Orchestrator / Executor dropdowns',
         'agy-native-roles',
         [
-          ['', 'Off (default)'],
+          ['orchestrator,executor', 'Both (default)'],
           ['orchestrator', 'Orchestrator only'],
           ['executor', 'Executor only'],
-          ['orchestrator,executor', 'Orchestrator and Executor'],
+          ['', 'Off'],
         ],
         initialHasOrch && initialHasExec
           ? 'orchestrator,executor'
@@ -1673,7 +1676,7 @@ window.addEventListener('DOMContentLoaded', () => {
         element(
           'p',
           'agy-muted',
-          'Show this model in the selected Orchestrator or Executor dropdowns for local conversations.',
+          'Shown in the Orchestrator and Executor dropdowns for local conversations; choose Off to hide this model from both.',
         ),
       );
       advanced.append(advancedGrid);
@@ -1814,7 +1817,7 @@ window.addEventListener('DOMContentLoaded', () => {
           enabled: enabled.value === 'true',
           nativeRoles: nativeRoles.value
             ? (nativeRoles.value.split(',') as ('orchestrator' | 'executor')[])
-            : undefined,
+            : [],
           apiFormat: apiFormat.value,
           googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
           googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,
