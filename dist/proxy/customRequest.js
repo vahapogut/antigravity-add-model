@@ -440,6 +440,12 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                     });
                     headerLatencyMs = Date.now() - upstreamStartedAt;
                     const status = upstream.statusCode || 502;
+                    (0, diagnostics_1.recordProviderRateLimit)({
+                        provider: model.provider,
+                        model: model.name,
+                        status,
+                        headers: upstream.headers,
+                    });
                     if (status < 200 || status >= 300) {
                         const errorBody = status === 400 ||
                             status === 422 ||

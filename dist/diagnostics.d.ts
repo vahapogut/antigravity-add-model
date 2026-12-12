@@ -14,6 +14,28 @@ export interface DiagnosticRequest {
     outputTokens?: number;
     cachedTokens?: number;
 }
+export interface ProviderRateLimitSnapshot {
+    provider: string;
+    model: string;
+    status: number;
+    rateLimited: boolean;
+    limitRequests?: number;
+    remainingRequests?: number;
+    limitTokens?: number;
+    remainingTokens?: number;
+    resetAt?: number;
+    updatedAt: number;
+    requestsUsed: number;
+    tokensUsed: number;
+    rateLimitHits: number;
+}
+export declare function recordProviderRateLimit(input: {
+    provider: string;
+    model: string;
+    status: number;
+    headers?: Record<string, unknown>;
+    tokensUsed?: number;
+}): void;
 export declare function beginDiagnosticRequest(input: {
     model: string;
     provider: string;
@@ -49,6 +71,9 @@ export declare function getDiagnostics(): {
         cachedTokens: number;
     };
     recentModels: string[];
+    providerLimits: {
+        [k: string]: ProviderRateLimitSnapshot;
+    };
     requests: {
         id: string;
         timestamp: number;

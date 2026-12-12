@@ -13,7 +13,7 @@ import {
 } from '../googleAccounts';
 import { classifyGoogleRateLimit, type GoogleRateLimitDecision } from '../googlePoolPolicy';
 import { describeGoogleAccessError } from '../googleAccessErrors';
-import { beginDiagnosticRequest } from '../diagnostics';
+import { beginDiagnosticRequest, recordProviderRateLimit } from '../diagnostics';
 import * as registry from './registry';
 import { CircuitBreaker } from './circuitBreaker';
 import {
@@ -450,6 +450,12 @@ export async function runCustomModelRequest(
           });
           headerLatencyMs = Date.now() - upstreamStartedAt;
           const status = upstream.statusCode || 502;
+          recordProviderRateLimit({
+            provider: model.provider,
+            model: model.name,
+            status,
+            headers: upstream.headers as Record<string, unknown>,
+          });
           if (status < 200 || status >= 300) {
             const errorBody =
               status === 400 ||

@@ -233,15 +233,19 @@ window.addEventListener('DOMContentLoaded', () => {
       .agy-status{color:#86efac;font-size:11.5px;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}.agy-status:empty{display:none}.agy-error{color:#fca5a5}
       .agy-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;min-width:0;color:#a1a1aa;font-size:11.5px}
       #agy-custom-models-section #agy-model-search{height:30px;padding:0 10px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.1);color:#e4e4e7;font-size:12px}
-      .agy-picker-icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-right:6px;flex:none;vertical-align:middle}
-      .agy-picker-icon svg,.agy-picker-icon img{width:15px;height:15px;display:block}
-      .agy-other-usage-item{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:6px 10px;margin:2px 0 0;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;text-align:left;transition:background .12s ease}
-      .agy-other-usage-item:hover{background:rgba(255,255,255,.08)}
-      .agy-other-usage-left{display:inline-flex;align-items:center;gap:8px;min-width:0}
-      .agy-other-usage-chev{color:#71717a;font-size:12px}
-      .agy-usage-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.015);overflow:hidden;margin-top:8px}
-      .agy-usage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-top:1px solid rgba(255,255,255,.06)}
-      .agy-usage-row:first-child{border-top:none}
+      .agy-picker-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-right:8px;flex:none;vertical-align:middle}
+      .agy-picker-icon svg,.agy-picker-icon img{width:16px;height:16px;display:block}
+      .agy-other-usage-popover{position:fixed;z-index:2147483001;width:300px;max-width:calc(100vw - 24px);max-height:min(420px,calc(100vh - 32px));overflow-y:auto;padding:12px 14px;border:1px solid rgba(255,255,255,.1);border-radius:12px;background:rgba(20,20,23,.98);box-shadow:0 12px 36px rgba(0,0,0,.6);color:#e4e4e7;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left}
+      .agy-other-usage-popover[hidden]{display:none}
+      .agy-oup-header{font-size:11px;color:#a1a1aa;margin:0 0 10px}
+      .agy-oup-group{margin-bottom:12px}.agy-oup-group:last-child{margin-bottom:0}
+      .agy-oup-title{font-size:13px;font-weight:600;color:#fafafa;margin:0 0 6px;display:flex;align-items:center;gap:6px}
+      .agy-oup-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
+      .agy-oup-left{min-width:0;flex:1}
+      .agy-oup-label{font-size:12px;color:#a1a1aa;line-height:1.35}
+      .agy-oup-sub{font-size:11px;color:#71717a;line-height:1.3}
+      .agy-oup-right{display:inline-flex;align-items:center;gap:8px;flex:none;font-size:12px;color:#e4e4e7;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .agy-oup-ring{width:18px;height:18px;flex:none;display:block}
       #agy-custom-models-section input,#agy-modal-overlay input,#agy-modal-overlay select,#agy-modal-overlay textarea{font:inherit;width:100%;background:#25252a;border:1px solid #414149;border-radius:6px;color:#fafafa;padding:8px 10px;min-width:0}
       #agy-modal-overlay textarea{font-family:ui-monospace,monospace;resize:vertical}#agy-modal-overlay input[type=checkbox]{width:auto;accent-color:#a78bfa}
       #agy-modal-overlay{position:fixed;inset:0;z-index:999999;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -1410,8 +1414,8 @@ window.addEventListener('DOMContentLoaded', () => {
                     const usageBadge = model.provider === 'google-cloudcode'
                         ? 'Cuota Google Pool'
                         : isLocal
-                            ? 'Local · Sin cuota Gemini'
-                            : 'Externo · Sin cuota Gemini';
+                            ? 'Local (GPU/RAM)'
+                            : 'Límite del proveedor';
                     limitMeta.append(element('span', 'agy-limit-chip', usageBadge));
                     info.append(limitMeta);
                     if (model.nativePickerAvailable === false)
@@ -2102,71 +2106,133 @@ window.addEventListener('DOMContentLoaded', () => {
             return legacy;
         return null;
     }
-    function openOtherUsageModal() {
-        const { body } = openModal(tr('Uso y límites de otros proveedores', 'Other providers usage & limits'));
-        body.append(element('p', 'agy-muted', tr('Estado real de cuotas, límites de contexto y respuesta del último test de generación por proveedor configurado. Nunca se fabrican cuotas no reportadas por el proveedor.', 'Real quota status, context limits and latest generation test by configured provider. Unreported provider quotas are never fabricated.')));
-        const listWrap = element('div');
-        listWrap.textContent = tr('Cargando proveedores…', 'Loading providers…');
-        body.append(listWrap);
-        void storageAPI
-            .getCustomModels()
-            .then((models) => {
-            if (!body.isConnected)
+    function createCompactUsageRing(percent, tone) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 20 20');
+        svg.setAttribute('class', 'agy-oup-ring');
+        const r = 7.2;
+        const c = 2 * Math.PI * r;
+        const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        bg.setAttribute('cx', '10');
+        bg.setAttribute('cy', '10');
+        bg.setAttribute('r', String(r));
+        bg.setAttribute('fill', 'none');
+        bg.setAttribute('stroke', 'rgba(255,255,255,0.14)');
+        bg.setAttribute('stroke-width', '2.1');
+        svg.append(bg);
+        if (percent !== null) {
+            const clamped = Math.max(0, Math.min(100, percent));
+            const fg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            fg.setAttribute('cx', '10');
+            fg.setAttribute('cy', '10');
+            fg.setAttribute('r', String(r));
+            fg.setAttribute('fill', 'none');
+            fg.setAttribute('stroke', tone === 'critical' ? '#ef4444' : tone === 'warn' ? '#f59e0b' : tone === 'ok' ? '#4ade80' : '#71717a');
+            fg.setAttribute('stroke-width', '2.1');
+            fg.setAttribute('stroke-linecap', 'round');
+            fg.setAttribute('stroke-dasharray', `${c.toFixed(2)}`);
+            fg.setAttribute('stroke-dashoffset', `${(c * (1 - clamped / 100)).toFixed(2)}`);
+            fg.setAttribute('transform', 'rotate(-90 10 10)');
+            svg.append(fg);
+        }
+        return svg;
+    }
+    function formatResetEta(resetAt) {
+        if (!resetAt || resetAt <= Date.now())
+            return '';
+        const mins = Math.max(1, Math.round((resetAt - Date.now()) / 60000));
+        if (mins < 60)
+            return tr(`Se restablece en ${mins}m`, `Resets in ${mins}m`);
+        const hours = Math.floor(mins / 60);
+        const remM = mins % 60;
+        if (hours < 24)
+            return tr(`Se restablece en ${hours}h ${remM}m`, `Resets in ${hours}h ${remM}m`);
+        const days = Math.floor(hours / 24);
+        const remH = hours % 24;
+        return tr(`Se restablece en ${days}d ${remH}h`, `Resets in ${days}d ${remH}h`);
+    }
+    async function populateOtherUsagePopover(popover) {
+        popover.replaceChildren(element('div', 'agy-oup-header', tr('Uso (otros)', 'Usage (other)')), element('div', 'agy-oup-sub', tr('Consultando límites reales…', 'Loading real limits…')));
+        try {
+            const [models, diag] = await Promise.all([
+                storageAPI.getCustomModels(),
+                electron_1.ipcRenderer.invoke('storage:get-diagnostics').catch(() => null),
+            ]);
+            if (!popover.isConnected)
                 return;
-            listWrap.replaceChildren();
+            const limits = diag?.providerLimits || {};
             const enabled = models.filter((m) => m.enabled !== false);
+            popover.replaceChildren(element('div', 'agy-oup-header', tr('Uso (otros)', 'Usage (other)')));
             if (!enabled.length) {
-                listWrap.append(element('p', 'agy-muted', tr('No hay modelos personalizados habilitados.', 'No enabled custom models.')));
+                popover.append(element('div', 'agy-oup-sub', tr('No hay modelos externos habilitados.', 'No enabled external models.')));
                 return;
             }
             const byProvider = new Map();
             for (const m of enabled) {
-                const key = m.provider || 'custom';
+                const key = (m.provider || 'custom').toLowerCase();
                 byProvider.set(key, [...(byProvider.get(key) || []), m]);
             }
-            for (const [provider, items] of byProvider.entries()) {
-                const heading = element('h3', '', ` ${provider.toUpperCase()} (${items.length})`);
-                heading.style.marginTop = '12px';
-                heading.prepend(getProviderIcon(provider));
-                const isLocal = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite'].includes(provider);
-                const providerNote = provider === 'google-cloudcode'
-                    ? tr('Cuota administrada por tu pool de cuentas Google Cloud Code.', 'Quota managed by your Google Cloud Code account pool.')
-                    : isLocal
-                        ? tr('Ejecución local en tu equipo · sin límite de cuota remota.', 'Local execution on your machine · no remote quota limit.')
-                        : tr('Proveedor externo · no consume cuota Gemini; límites gestionados por el proveedor.', 'External provider · does not consume Gemini quota; limits managed by provider.');
-                heading.append(createInfoIcon(providerNote));
-                listWrap.append(heading);
-                const card = element('div', 'agy-usage-card');
-                for (const m of items) {
-                    const row = element('div', 'agy-usage-row');
-                    const left = element('div');
-                    const title = element('strong', '', ' ' + (m.displayName || m.name));
-                    title.prepend(getModelIcon(m));
-                    const ctx = typeof m.contextWindow === 'number' && m.contextWindow > 0
-                        ? m.contextWindow >= 1000000
-                            ? `${Math.round(m.contextWindow / 1000000)}M ctx`
-                            : `${Math.round(m.contextWindow / 1024)}K ctx`
-                        : '';
-                    const out = typeof m.maxOutputTokens === 'number' && m.maxOutputTokens > 0
-                        ? `${Math.round(m.maxOutputTokens / 1024)}K ${tr('salida', 'out')}`
-                        : '';
-                    left.append(title, element('div', 'agy-muted', [m.externalModelName, ctx, out].filter(Boolean).join(' · ')));
-                    const right = element('span', 'agy-limit-chip', generationSucceeded(m)
-                        ? tr('Activo · Responde', 'Active · OK')
-                        : generationFailed(m)
-                            ? tr('Sin respuesta', 'Offline')
-                            : isLocal
-                                ? tr('Local · Sin cuota', 'Local · Unlimited')
-                                : tr('Sin cuota medida', 'No measured quota'));
-                    row.append(left, right);
-                    card.append(row);
+            const localSet = new Set(['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite']);
+            const providerDisplay = (id) => id === 'opencode'
+                ? 'OpenCode'
+                : id === 'openrouter'
+                    ? 'OpenRouter'
+                    : id === 'ollama'
+                        ? 'Ollama (Local)'
+                        : id === 'google-cloudcode'
+                            ? 'Google Cloud Code'
+                            : id.charAt(0).toUpperCase() + id.slice(1);
+            for (const [provider, list] of byProvider.entries()) {
+                const group = element('div', 'agy-oup-group');
+                const title = element('div', 'agy-oup-title', providerDisplay(provider));
+                title.prepend(getProviderIcon(provider));
+                group.append(title);
+                const snap = limits[provider];
+                const isLocal = localSet.has(provider);
+                const row = element('div', 'agy-oup-row');
+                const left = element('div', 'agy-oup-left');
+                const right = element('div', 'agy-oup-right');
+                if (isLocal) {
+                    left.append(element('div', 'agy-oup-label', tr('Ejecución local (GPU/RAM)', 'Local runtime (GPU/RAM)')), element('div', 'agy-oup-sub', snap?.requestsUsed
+                        ? tr(`${snap.requestsUsed} solicitudes en esta sesión`, `${snap.requestsUsed} requests this session`)
+                        : tr(`${list.length} modelos locales listos`, `${list.length} local models ready`)));
+                    right.append(element('span', '', tr('Local', 'Local')), createCompactUsageRing(100, 'ok'));
                 }
-                listWrap.append(card);
+                else if (snap && snap.rateLimited) {
+                    const eta = formatResetEta(snap.resetAt) || tr('Límite alcanzado (HTTP 429)', 'Rate limit reached (HTTP 429)');
+                    left.append(element('div', 'agy-oup-label', tr('Límite del proveedor', 'Provider rate limit')), element('div', 'agy-oup-sub', eta));
+                    right.append(element('span', '', tr('0% restante', '0% left')), createCompactUsageRing(0, 'critical'));
+                }
+                else if (snap && snap.limitRequests && snap.remainingRequests !== undefined) {
+                    const pct = Math.round((snap.remainingRequests / snap.limitRequests) * 100);
+                    const tone = pct <= 5 ? 'critical' : pct <= 20 ? 'warn' : 'ok';
+                    left.append(element('div', 'agy-oup-label', tr('Límite de solicitudes', 'Request limit')), element('div', 'agy-oup-sub', formatResetEta(snap.resetAt) || `${snap.remainingRequests}/${snap.limitRequests} ${tr('restantes', 'left')}`));
+                    right.append(element('span', '', `${pct}% ${tr('restante', 'left')}`), createCompactUsageRing(pct, tone));
+                }
+                else if (snap && snap.limitTokens && snap.remainingTokens !== undefined) {
+                    const pct = Math.round((snap.remainingTokens / snap.limitTokens) * 100);
+                    const tone = pct <= 5 ? 'critical' : pct <= 20 ? 'warn' : 'ok';
+                    left.append(element('div', 'agy-oup-label', tr('Límite de tokens', 'Token limit')), element('div', 'agy-oup-sub', formatResetEta(snap.resetAt) || tr('Reportado por API', 'Reported by API')));
+                    right.append(element('span', '', `${pct}% ${tr('restante', 'left')}`), createCompactUsageRing(pct, tone));
+                }
+                else {
+                    const anyOffline = list.some((m) => generationFailed(m));
+                    const reqs = snap?.requestsUsed || 0;
+                    left.append(element('div', 'agy-oup-label', tr('Límite por proveedor (free/API)', 'Provider rate limit (free/API)')), element('div', 'agy-oup-sub', snap?.rateLimitHits
+                        ? tr(`${snap.rateLimitHits} bloqueos 429 · ${reqs} reqs`, `${snap.rateLimitHits} 429 hits · ${reqs} reqs`)
+                        : reqs > 0
+                            ? tr(`${reqs} reqs en sesión · API sin cabecera de cuota`, `${reqs} session reqs · no quota header`)
+                            : tr('Sin uso aún · se mide al enviar solicitudes', 'No usage yet · measured on requests')));
+                    right.append(element('span', '', anyOffline ? tr('Con fallos', 'Errors') : tr('Activo', 'Active')), createCompactUsageRing(anyOffline ? 25 : null, anyOffline ? 'warn' : 'muted'));
+                }
+                row.append(left, right);
+                group.append(row);
+                popover.append(group);
             }
-        })
-            .catch((error) => {
-            listWrap.textContent = String(error);
-        });
+        }
+        catch (error) {
+            popover.replaceChildren(element('div', 'agy-oup-header', tr('Uso (otros)', 'Usage (other)')), element('div', 'agy-oup-sub', String(error)));
+        }
     }
     function injectCustomModelsSection() {
         const mount = findSettingsMount();
@@ -2349,14 +2415,26 @@ window.addEventListener('DOMContentLoaded', () => {
                 let pickerIcon = node.querySelector('.agy-picker-icon');
                 if (!model)
                     pickerIcon?.remove();
-                else if (!pickerIcon) {
-                    pickerIcon = element('span', 'agy-picker-icon');
-                    pickerIcon.append(getModelIcon(model));
-                    const iconTarget = label || nameAnchor;
-                    if (iconTarget && iconTarget.parentElement)
-                        iconTarget.before(pickerIcon);
-                    else
-                        node.prepend(pickerIcon);
+                else {
+                    if (!pickerIcon) {
+                        pickerIcon = element('span', 'agy-picker-icon');
+                        pickerIcon.append(getModelIcon(model));
+                        // Alinear el icono en la misma columna que los iconos nativos de Gemini/Claude
+                        const nativeRef = Array.from(menu.querySelectorAll('[role="menuitem"] svg, [role="menuitemradio"] svg')).find((svg) => !svg.closest('.agy-picker-icon, .agy-fuel-icon, .agy-model-search-box, .agy-other-usage-item'));
+                        const iconTarget = label || nameAnchor;
+                        if (iconTarget && iconTarget.parentElement)
+                            iconTarget.before(pickerIcon);
+                        else
+                            node.prepend(pickerIcon);
+                        if (nativeRef) {
+                            const targetLeft = nativeRef.getBoundingClientRect().left;
+                            const currentLeft = pickerIcon.getBoundingClientRect().left;
+                            const delta = currentLeft - targetLeft;
+                            if (delta > 2 && delta < 36) {
+                                pickerIcon.style.marginLeft = `-${Math.round(delta)}px`;
+                            }
+                        }
+                    }
                 }
                 let dot = node.querySelector('.agy-generation-dot');
                 if (!model)
@@ -2425,20 +2503,83 @@ window.addEventListener('DOMContentLoaded', () => {
         const usageItem = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
             .find((node) => !node.closest('.agy-model-search-box') && /^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)$/i.test(node.textContent?.trim() || ''));
         let otherUsageBtn;
+        let otherUsagePopover;
+        let hidePopoverTimer;
         if (usageItem && !menu.querySelector('.agy-other-usage-item')) {
-            otherUsageBtn = element('button', 'agy-other-usage-item');
-            otherUsageBtn.type = 'button';
-            const left = element('span', 'agy-other-usage-left');
-            const iconSvg = usageItem.querySelector('svg')?.cloneNode(true);
-            if (iconSvg)
-                left.append(iconSvg);
-            left.append(element('span', '', isSpanishUi() ? 'Ver uso (otros)' : 'View Usage (other)'));
-            otherUsageBtn.append(left, element('span', 'agy-other-usage-chev', '›'));
-            otherUsageBtn.addEventListener('click', (event) => {
+            // Clonar el ítem nativo "Ver uso" para conservar exactamente su altura, tipografía, padding y alineación.
+            const cloned = usageItem.cloneNode(true);
+            cloned.classList.add('agy-other-usage-item');
+            cloned.removeAttribute('id');
+            cloned.removeAttribute('data-highlighted');
+            cloned.removeAttribute('aria-controls');
+            cloned.setAttribute('aria-expanded', 'false');
+            const walker = document.createTreeWalker(cloned, NodeFilter.SHOW_TEXT);
+            let replacedText = false;
+            for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+                if (t.textContent && /^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)$/i.test(t.textContent.trim())) {
+                    t.textContent = isSpanishUi() ? 'Ver uso (otros)' : 'View Usage (other)';
+                    replacedText = true;
+                    break;
+                }
+            }
+            if (!replacedText)
+                cloned.textContent = isSpanishUi() ? 'Ver uso (otros)' : 'View Usage (other)';
+            otherUsageBtn = cloned;
+            const popover = element('div', 'agy-other-usage-popover');
+            popover.hidden = true;
+            otherUsagePopover = popover;
+            document.body.append(popover);
+            const positionPopover = () => {
+                const menuRect = menu.getBoundingClientRect();
+                const btnRect = cloned.getBoundingClientRect();
+                const width = 300;
+                const spaceRight = window.innerWidth - menuRect.right - 10;
+                const left = spaceRight >= width ? menuRect.right + 6 : Math.max(8, menuRect.left - width - 6);
+                const top = Math.max(12, Math.min(window.innerHeight - 260, btnRect.top - 120));
+                popover.style.left = `${Math.round(left)}px`;
+                popover.style.top = `${Math.round(top)}px`;
+            };
+            const showPopover = () => {
+                if (hidePopoverTimer) {
+                    clearTimeout(hidePopoverTimer);
+                    hidePopoverTimer = undefined;
+                }
+                cloned.setAttribute('aria-expanded', 'true');
+                if (popover.hidden) {
+                    popover.hidden = false;
+                    positionPopover();
+                    void populateOtherUsagePopover(popover);
+                }
+                else {
+                    positionPopover();
+                }
+            };
+            const scheduleHide = () => {
+                if (hidePopoverTimer)
+                    clearTimeout(hidePopoverTimer);
+                hidePopoverTimer = setTimeout(() => {
+                    popover.hidden = true;
+                    cloned.setAttribute('aria-expanded', 'false');
+                }, 180);
+            };
+            cloned.addEventListener('mouseenter', showPopover);
+            cloned.addEventListener('mouseleave', scheduleHide);
+            cloned.addEventListener('pointerdown', (event) => event.stopPropagation());
+            cloned.addEventListener('click', (event) => {
                 event.stopPropagation();
-                openOtherUsageModal();
+                event.preventDefault();
+                showPopover();
             });
-            usageItem.after(otherUsageBtn);
+            popover.addEventListener('mouseenter', () => {
+                if (hidePopoverTimer) {
+                    clearTimeout(hidePopoverTimer);
+                    hidePopoverTimer = undefined;
+                }
+            });
+            popover.addEventListener('mouseleave', scheduleHide);
+            popover.addEventListener('pointerdown', (event) => event.stopPropagation());
+            popover.addEventListener('click', (event) => event.stopPropagation());
+            usageItem.after(cloned);
         }
         const items = () => Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
             .filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
@@ -2542,7 +2683,10 @@ window.addEventListener('DOMContentLoaded', () => {
                     meta.remove();
                 for (const icon of menu.querySelectorAll('.agy-picker-icon'))
                     icon.remove();
+                if (hidePopoverTimer)
+                    clearTimeout(hidePopoverTimer);
                 otherUsageBtn?.remove();
+                otherUsagePopover?.remove();
                 for (const leaf of menu.querySelectorAll('.agy-hide-native-badge'))
                     leaf.classList.remove('agy-hide-native-badge');
                 box.remove();

@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.recordProviderRateLimit = recordProviderRateLimit;
 exports.beginDiagnosticRequest = beginDiagnosticRequest;
 exports.getDiagnostics = getDiagnostics;
 exports.getRecentModelNames = getRecentModelNames;
@@ -8,6 +9,101 @@ exports.clearDiagnostics = clearDiagnostics;
 const node_crypto_1 = require("node:crypto");
 const MAX_REQUESTS = 200;
 const requests = [];
+const providerLimits = new Map();
+function parseHeaderNumber(headers, names) {
+    for (const name of names) {
+        const raw = headers[name];
+        const value = Array.isArray(raw) ? raw[0] : raw;
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+            return value;
+        if (typeof value === 'string' && value.trim()) {
+            const parsed = Number(value.trim());
+            if (Number.isFinite(parsed) && parsed >= 0)
+                return parsed;
+        }
+    }
+    return undefined;
+}
+function parseResetTimestamp(headers, names, now) {
+    for (const name of names) {
+        const raw = headers[name];
+        const value = Array.isArray(raw) ? raw[0] : raw;
+        if (typeof value !== 'string' || !value.trim())
+            continue;
+        const text = value.trim();
+        const secs = Number(text);
+        if (Number.isFinite(secs) && secs >= 0) {
+            return secs > 1e9 ? Math.round(secs * 1000) : now + Math.round(secs * 1000);
+        }
+        const durMatch = text.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?(?:(\d+)ms)?$/i);
+        if (durMatch && (durMatch[1] || durMatch[2] || durMatch[3] || durMatch[4])) {
+            const ms = Number(durMatch[1] || 0) * 3600000 +
+                Number(durMatch[2] || 0) * 60000 +
+                Number(durMatch[3] || 0) * 1000 +
+                Number(durMatch[4] || 0);
+            if (ms > 0)
+                return now + Math.round(ms);
+        }
+        const parsedDate = Date.parse(text);
+        if (Number.isFinite(parsedDate) && parsedDate > now)
+            return parsedDate;
+    }
+    return undefined;
+}
+function recordProviderRateLimit(input) {
+    const provider = label(input.provider || 'custom').toLowerCase();
+    if (!provider)
+        return;
+    const now = Date.now();
+    const prev = providerLimits.get(provider);
+    const rawHeaders = input.headers || {};
+    const headers = {};
+    for (const [k, v] of Object.entries(rawHeaders))
+        headers[k.toLowerCase()] = v;
+    const limitRequests = parseHeaderNumber(headers, [
+        'x-ratelimit-limit-requests',
+        'anthropic-ratelimit-requests-limit',
+        'x-ratelimit-limit',
+    ]);
+    const remainingRequests = parseHeaderNumber(headers, [
+        'x-ratelimit-remaining-requests',
+        'anthropic-ratelimit-requests-remaining',
+        'x-ratelimit-remaining',
+    ]);
+    const limitTokens = parseHeaderNumber(headers, [
+        'x-ratelimit-limit-tokens',
+        'anthropic-ratelimit-tokens-limit',
+    ]);
+    const remainingTokens = parseHeaderNumber(headers, [
+        'x-ratelimit-remaining-tokens',
+        'anthropic-ratelimit-tokens-remaining',
+    ]);
+    const resetAt = parseResetTimestamp(headers, [
+        'retry-after',
+        'x-ratelimit-reset-requests',
+        'x-ratelimit-reset-tokens',
+        'x-ratelimit-reset',
+        'anthropic-ratelimit-requests-reset',
+        'anthropic-ratelimit-tokens-reset',
+    ], now);
+    const is429 = input.status === 429;
+    const next = {
+        provider,
+        model: label(input.model || prev?.model || ''),
+        status: input.status,
+        rateLimited: is429 || (remainingRequests !== undefined && remainingRequests <= 0) || (remainingTokens !== undefined && remainingTokens <= 0),
+        limitRequests: limitRequests ?? prev?.limitRequests,
+        remainingRequests: is429 ? 0 : (remainingRequests ?? prev?.remainingRequests),
+        limitTokens: limitTokens ?? prev?.limitTokens,
+        remainingTokens: is429 ? 0 : (remainingTokens ?? prev?.remainingTokens),
+        resetAt: resetAt ?? (is429 ? now + 60000 : prev?.resetAt && prev.resetAt > now ? prev.resetAt : undefined),
+        updatedAt: now,
+        requestsUsed: (prev?.requestsUsed || 0) + 1,
+        tokensUsed: (prev?.tokensUsed || 0) + (count(input.tokensUsed) || 0),
+        rateLimitHits: (prev?.rateLimitHits || 0) + (is429 ? 1 : 0),
+    };
+    providerLimits.set(provider, next);
+}
 let epoch = 0;
 let active = 0;
 let startedAt = Date.now();
@@ -114,6 +210,7 @@ function getDiagnostics() {
             cachedTokens: total('cachedTokens'),
         },
         recentModels,
+        providerLimits: Object.fromEntries(providerLimits.entries()),
         requests: requests.map((r) => ({ ...r })),
     };
 }
@@ -125,6 +222,7 @@ function getRecentModelNames() {
 function clearDiagnostics() {
     epoch += 1;
     requests.length = 0;
+    providerLimits.clear();
     startedAt = Date.now();
     return { success: true };
 }
