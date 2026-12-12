@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Standalone 2.40 language-server defaults
+
+- Standalone Antigravity 2.40.0 failed preflight with `UNSUPPORTED_RUNTIME: dist/lsDefaults.js: unrecognized spread in baseLsArgs`, because `baseLsArgs` gained an optional `--http_server_port` flag before the CSRF flag. The installer now accepts exactly that spread next to the CSRF one and still refuses any other spread, so nothing can override the endpoint arguments. The shared defaults module stays unchanged. The contributor ran preflight and deployment on an installed Windows 2.40.0 and used a local model in the picker for chat and a small agent task (#121).
+
 ### Unreleased — Long streamed answers
 
 - A custom-model answer that was still streaming was cut off when the attempt reached `timeout` (default two minutes), and Antigravity showed the turn as failed, for example "Agent execution terminated due to error" on a subagent. Long answers from slow or large-context models, such as a subagent writing a big file, could hit this. The limit now applies only until output starts; after that, `idleTimeout` (default 30 seconds without data) ends a stream that stalls. A non-streamed answer must still arrive within `timeout`. This may be the failure reported in #84.
