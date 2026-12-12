@@ -250,29 +250,94 @@ window.addEventListener('DOMContentLoaded', () => {
       throw new Error('Use an HTTP or HTTPS URL. Enter credentials in the API key field.');
     return value.trim();
   }
+  function isSpanishUi(): boolean {
+    if (typeof document !== 'undefined') {
+      if (document.querySelector('[role="dialog"][aria-label="Configuración"]')) return true;
+      const bodyText = document.body?.textContent || '';
+      if (/\b(?:Configuración|Límite semanal restante|Ver uso|Habilitar|Modelos Gemini)\b/.test(bodyText)) return true;
+    }
+    try {
+      return /^es\b/i.test(window.navigator?.language || '');
+    } catch {
+      return false;
+    }
+  }
+  function tr(es: string, en: string): string {
+    return isSpanishUi() ? es : en;
+  }
+  function createInfoIcon(tooltip: string): HTMLElement {
+    const btn = document.createElement('span');
+    btn.className = 'agy-info-icon';
+    btn.title = tooltip;
+    btn.setAttribute('aria-label', tooltip);
+    btn.setAttribute('role', 'img');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.4');
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', '8');
+    circle.setAttribute('cy', '8');
+    circle.setAttribute('r', '6.2');
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', '8');
+    line.setAttribute('y1', '7.2');
+    line.setAttribute('x2', '8');
+    line.setAttribute('y2', '11');
+    line.setAttribute('stroke-linecap', 'round');
+    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    dot.setAttribute('cx', '8');
+    dot.setAttribute('cy', '4.9');
+    dot.setAttribute('r', '0.6');
+    dot.setAttribute('fill', 'currentColor');
+    svg.append(circle, line, dot);
+    btn.append(svg);
+    return btn;
+  }
   function installStyles(): void {
     if (document.getElementById('agy-manager-style')) return;
     const style = element('style');
     style.id = 'agy-manager-style';
     style.textContent = `
-      #agy-custom-models-section,#agy-modal-overlay{font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e4e4e7;box-sizing:border-box}
+      #agy-custom-models-section,#agy-modal-overlay{font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e4e4e7;box-sizing:border-box}
       #agy-custom-models-section *,#agy-modal-overlay *{box-sizing:border-box}
       #agy-custom-models-section [hidden],#agy-modal-overlay [hidden]{display:none!important}
-      #agy-custom-models-section{margin:24px 0;padding:20px;border:1px solid #303036;border-radius:12px;background:#18181b;min-width:0}
-      #agy-custom-models-section h2,#agy-modal-overlay h2{font-size:18px;margin:0;color:#fafafa;font-weight:600}
-      #agy-custom-models-section h3{font-size:13px;margin:0;color:#f4f4f5}
-      .agy-toolbar,.agy-actions,.agy-group-heading,.agy-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-      .agy-toolbar{justify-content:space-between;margin-bottom:12px}.agy-actions{margin:10px 0}
-      .agy-muted{color:#a1a1aa;font-size:12px;overflow-wrap:anywhere}.agy-group{margin-top:16px;border-top:1px solid #303036;padding-top:14px}
-      .agy-group-heading{justify-content:space-between}.agy-row{justify-content:space-between;border:1px solid #303036;border-radius:8px;padding:12px;margin-top:8px;background:#202024}
-      .agy-row-info{flex:1;min-width:150px;overflow-wrap:anywhere}.agy-row[data-enabled="false"] .agy-row-info{opacity:.55}
-      #agy-custom-models-section .agy-btn,#agy-modal-overlay .agy-btn{appearance:none;font:inherit;color:#e4e4e7;background:#27272c;border:1px solid #414149;border-radius:6px;padding:6px 10px;cursor:pointer;white-space:nowrap}
-      #agy-custom-models-section .agy-primary,#agy-modal-overlay .agy-primary{background:#e4e4e7;color:#18181b;border-color:#e4e4e7;font-weight:600}
-      #agy-custom-models-section .agy-btn:hover,#agy-modal-overlay .agy-btn:hover{filter:brightness(1.12)}
-      #agy-custom-models-section .agy-btn:disabled,#agy-modal-overlay .agy-btn:disabled{opacity:.5;cursor:wait}
-      #agy-custom-models-section :focus-visible,#agy-modal-overlay :focus-visible{outline:2px solid #a78bfa;outline-offset:3px}
-      .agy-status{color:#86efac;font-size:12px;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}.agy-status:empty{display:none}.agy-error{color:#fca5a5}
-      .agy-field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;min-width:0;color:#a1a1aa}
+      #agy-custom-models-section{margin:24px 0 12px;padding:0;border:none;background:transparent;min-width:0}
+      #agy-custom-models-section h2{font-size:13px;margin:0;color:#f4f4f5;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+      #agy-modal-overlay h2{font-size:15px;margin:0;color:#fafafa;font-weight:600}
+      #agy-custom-models-section h3{font-size:12px;margin:0;color:#f4f4f5;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+      .agy-info-icon{display:inline-flex;align-items:center;justify-content:center;color:#71717a;cursor:help;vertical-align:middle;transition:color .15s ease}
+      .agy-info-icon:hover{color:#e4e4e7}
+      .agy-toolbar,.agy-actions,.agy-group-heading,.agy-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      .agy-toolbar{justify-content:space-between;margin-bottom:8px}.agy-actions{margin:6px 0}
+      .agy-muted{color:#a1a1aa;font-size:11.5px;overflow-wrap:anywhere}.agy-group{margin-top:14px}
+      .agy-group-heading{justify-content:space-between;margin-bottom:6px;padding:0 2px}
+      .agy-group-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.012);overflow:hidden}
+      .agy-row{justify-content:space-between;padding:10px 14px;border-top:1px solid rgba(255,255,255,.06);background:transparent;transition:background .12s ease}
+      .agy-row:first-child{border-top:none}
+      .agy-row:hover{background:rgba(255,255,255,.025)}
+      .agy-row-info{flex:1;min-width:150px;overflow-wrap:anywhere}.agy-row[data-enabled="false"] .agy-row-info{opacity:.52}
+      #agy-custom-models-section .agy-btn,#agy-modal-overlay .agy-btn{appearance:none;font:inherit;font-size:11px;font-weight:500;line-height:1;height:26px;padding:0 10px;color:#e4e4e7;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:9999px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,border-color .15s ease}
+      #agy-custom-models-section .agy-primary,#agy-modal-overlay .agy-primary{height:28px;padding:0 14px;font-size:12px;background:#2563eb;color:#ffffff;border-color:#2563eb;font-weight:600}
+      #agy-custom-models-section .agy-btn:hover,#agy-modal-overlay .agy-btn:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22)}
+      #agy-custom-models-section .agy-primary:hover,#agy-modal-overlay .agy-primary:hover{background:#1d4ed8;border-color:#1d4ed8}
+      #agy-custom-models-section .agy-btn:disabled,#agy-modal-overlay .agy-btn:disabled{opacity:.45;cursor:wait}
+      #agy-custom-models-section :focus-visible,#agy-modal-overlay :focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
+      .agy-status{color:#86efac;font-size:11.5px;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}.agy-status:empty{display:none}.agy-error{color:#fca5a5}
+      .agy-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;min-width:0;color:#a1a1aa;font-size:11.5px}
+      #agy-custom-models-section #agy-model-search{height:30px;padding:0 10px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.1);color:#e4e4e7;font-size:12px}
+      .agy-picker-icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-right:6px;flex:none;vertical-align:middle}
+      .agy-picker-icon svg,.agy-picker-icon img{width:15px;height:15px;display:block}
+      .agy-other-usage-item{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:6px 10px;margin:2px 0 0;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;text-align:left;transition:background .12s ease}
+      .agy-other-usage-item:hover{background:rgba(255,255,255,.08)}
+      .agy-other-usage-left{display:inline-flex;align-items:center;gap:8px;min-width:0}
+      .agy-other-usage-chev{color:#71717a;font-size:12px}
+      .agy-usage-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.015);overflow:hidden;margin-top:8px}
+      .agy-usage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-top:1px solid rgba(255,255,255,.06)}
+      .agy-usage-row:first-child{border-top:none}
       #agy-custom-models-section input,#agy-modal-overlay input,#agy-modal-overlay select,#agy-modal-overlay textarea{font:inherit;width:100%;background:#25252a;border:1px solid #414149;border-radius:6px;color:#fafafa;padding:8px 10px;min-width:0}
       #agy-modal-overlay textarea{font-family:ui-monospace,monospace;resize:vertical}#agy-modal-overlay input[type=checkbox]{width:auto;accent-color:#a78bfa}
       #agy-modal-overlay{position:fixed;inset:0;z-index:999999;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -1211,30 +1276,48 @@ window.addEventListener('DOMContentLoaded', () => {
     restoreScroll();
   }
 
-// Taxonomía estándar de especialidades: clave canónica → etiqueta y colores (modo oscuro).
-const SPECIALTIES: Record<string, { label: string; color: string; bg: string }> = {
-  programacion: { label: 'Programación', color: '#34D399', bg: '#064E3B' },
-  razonamiento: { label: 'Razonamiento', color: '#A78BFA', bg: '#4C1D95' },
-  testeo: { label: 'Testeo & QA', color: '#60A5FA', bg: '#1E3A8A' },
-  contexto: { label: 'Gran Contexto', color: '#FBBF24', bg: '#78350F' },
-  rapido: { label: 'Velocidad', color: '#22D3EE', bg: '#164E63' },
-  general: { label: 'General', color: '#E5E7EB', bg: '#374151' },
+// Taxonomía estándar de especialidades: clave canónica → etiqueta, letra única y colores (modo oscuro).
+const SPECIALTIES: Record<string, { label: string; short: string; color: string; bg: string }> = {
+  programacion: { label: 'Programación', short: 'P', color: '#34D399', bg: '#064E3B' },
+  razonamiento: { label: 'Razonamiento', short: 'R', color: '#A78BFA', bg: '#4C1D95' },
+  testeo: { label: 'Testeo & QA', short: 'T', color: '#60A5FA', bg: '#1E3A8A' },
+  contexto: { label: 'Gran Contexto', short: 'C', color: '#FBBF24', bg: '#78350F' },
+  rapido: { label: 'Velocidad', short: 'V', color: '#22D3EE', bg: '#164E63' },
+  general: { label: 'General', short: 'G', color: '#E5E7EB', bg: '#374151' },
+};
+const SPECIALTY_ALIASES: Record<string, string> = {
+  codigo: 'programacion',
+  code: 'programacion',
+  velocidad: 'rapido',
+  fast: 'rapido',
+  reasoning: 'razonamiento',
 };
 const SPECIALTY_OPTIONS: [string, string][] = [
   ['', 'Sin especialidad'],
   ...Object.entries(SPECIALTIES).map(([key, spec]): [string, string] => [key, spec.label]),
 ];
 
-function createSpecialtyBadge(specialty: unknown): HTMLElement | null {
-  const spec = typeof specialty === 'string' ? SPECIALTIES[specialty.toLowerCase()] : undefined;
+function resolveSpecialtySpec(specialty: unknown): { label: string; short: string; color: string; bg: string } | undefined {
+  if (typeof specialty !== 'string' || !specialty.trim()) return undefined;
+  const normalized = specialty.trim().toLowerCase();
+  const canonical = SPECIALTY_ALIASES[normalized] || normalized;
+  return SPECIALTIES[canonical];
+}
+
+function createSpecialtyBadge(specialty: unknown, compact = false): HTMLElement | null {
+  const spec = resolveSpecialtySpec(specialty);
   if (!spec) return null;
   const badge = document.createElement('span');
   badge.className = 'agy-specialty-badge';
-  badge.textContent = spec.label;
-  badge.style.cssText =
-    `display:inline-block;font-size:10px;font-weight:600;line-height:1.4;padding:1px 7px;border-radius:9999px;` +
-    `margin-left:8px;color:${spec.color};background-color:${spec.bg};border:1px solid ${spec.color}40;` +
-    `vertical-align:middle;letter-spacing:0.02em;white-space:nowrap;`;
+  badge.textContent = compact ? spec.short : spec.label;
+  badge.title = spec.label;
+  badge.setAttribute('aria-label', spec.label);
+  badge.style.cssText = compact
+    ? `display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;font-size:10px;font-weight:700;line-height:1;border-radius:9999px;` +
+      `margin-left:6px;color:${spec.color};background-color:${spec.bg};border:1px solid ${spec.color}40;vertical-align:middle;flex:none;`
+    : `display:inline-block;font-size:10px;font-weight:600;line-height:1.4;padding:1px 7px;border-radius:9999px;` +
+      `margin-left:8px;color:${spec.color};background-color:${spec.bg};border:1px solid ${spec.color}40;` +
+      `vertical-align:middle;letter-spacing:0.02em;white-space:nowrap;`;
   return badge;
 }
 
@@ -1434,16 +1517,28 @@ function getProviderIcon(provider: string): HTMLElement {
         const group = element('section', 'agy-group');
         const header = element('div', 'agy-group-heading');
         const heading = element('div');
-        const h3 = element('h3', '', ' ' + first.provider + ' · ' + models.filter((model) => model.enabled !== false).length + '/' + models.length + ' enabled');
+        const h3 = element(
+          'h3',
+          '',
+          ' ' +
+            first.provider +
+            ' · ' +
+            models.filter((model) => model.enabled !== false).length +
+            '/' +
+            models.length +
+            ' ' +
+            tr('habilitados', 'enabled'),
+        );
         h3.prepend(getProviderIcon(first.provider));
-        heading.append(h3, element('div', 'agy-muted', first.apiUrl));
+        h3.append(createInfoIcon(first.apiUrl || first.provider));
+        heading.append(h3);
         const groupStatus = statusNode();
         const connectionDots = new Map<string, HTMLElement>();
         const actions = element('div', 'agy-actions');
-        actions.append(button('Discover models', () => openModelModal(first, 'discover'), groupStatus));
+        actions.append(button(tr('Descubrir modelos', 'Discover models'), () => openModelModal(first, 'discover'), groupStatus));
         actions.append(
           button(
-            'Test all generation',
+            tr('Probar generación', 'Test all generation'),
             async () => {
               let responding = 0;
               for (const [index, model] of models.entries()) {
@@ -1469,7 +1564,7 @@ function getProviderIcon(provider: string): HTMLElement {
         const allEnabled = models.every((model) => model.enabled !== false);
         actions.append(
           button(
-            allEnabled ? 'Disable group' : 'Enable group',
+            allEnabled ? tr('Deshabilitar grupo', 'Disable group') : tr('Habilitar grupo', 'Enable group'),
             async () => {
               for (const model of models)
                 requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: !allEnabled }));
@@ -1479,7 +1574,8 @@ function getProviderIcon(provider: string): HTMLElement {
           ),
         );
         header.append(heading, actions);
-        group.append(header, groupStatus);
+        const groupCard = element('div', 'agy-group-card');
+        group.append(header, groupStatus, groupCard);
         for (const model of models) {
           const row = element('div', 'agy-row');
           row.dataset.modelName = model.name;
@@ -1525,7 +1621,7 @@ function getProviderIcon(provider: string): HTMLElement {
           const actions = element('div', 'agy-actions');
           actions.append(
             button(
-              model.enabled === false ? 'Enable' : 'Disable',
+              model.enabled === false ? tr('Habilitar', 'Enable') : tr('Deshabilitar', 'Disable'),
               async () => {
                 requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: model.enabled === false }));
                 await modelsChanged();
@@ -1533,32 +1629,35 @@ function getProviderIcon(provider: string): HTMLElement {
               rowStatus,
             ),
             button(
-              'Test generation',
+              tr('Probar', 'Test generation'),
               () =>
                 openGenerationTest(model, (ok) =>
                   updateGenerationIndicators(modelTitle, generationDot, model, ok),
                 ),
               rowStatus,
             ),
-            button('Edit', () => openModelModal(model, 'edit'), rowStatus),
-            button('Duplicate', () => openModelModal(model, 'duplicate'), rowStatus),
+            button(tr('Editar', 'Edit'), () => openModelModal(model, 'edit'), rowStatus),
+            button(tr('Duplicar', 'Duplicate'), () => openModelModal(model, 'duplicate'), rowStatus),
             ...(model.supportsThinking === false
               ? []
               : [
                   button(
-                    'Effort variants',
+                    tr('Variantes', 'Effort variants'),
                     () => {
-                      const { body, status, close } = openModal('Create reasoning variants');
+                      const { body, status, close } = openModal(tr('Crear variantes de razonamiento', 'Create reasoning variants'));
                       body.append(
                         element(
                           'p',
                           'agy-muted',
-                          'Creates three copies with low, medium and high reasoning effort. The provider must support reasoning. For Google and Anthropic formats the thinking budgets are 1,024 / 4,096 / 8,192 tokens; output limits increase if needed to fit the budget. Existing models and credentials are preserved.',
+                          tr(
+                            'Crea tres copias con esfuerzo de razonamiento bajo, medio y alto. El proveedor debe soportar razonamiento. Las credenciales y modelos existentes se conservan.',
+                            'Creates three copies with low, medium and high reasoning effort. The provider must support reasoning. For Google and Anthropic formats the thinking budgets are 1,024 / 4,096 / 8,192 tokens; output limits increase if needed to fit the budget. Existing models and credentials are preserved.',
+                          ),
                         ),
                       );
                       body.append(
                         button(
-                          'Create three variants',
+                          tr('Crear tres variantes', 'Create three variants'),
                           async () => {
                             requireSuccess(await ipcRenderer.invoke('storage:create-effort-variants', model.name));
                             close();
@@ -1572,10 +1671,10 @@ function getProviderIcon(provider: string): HTMLElement {
                     rowStatus,
                   ),
                 ]),
-            button('Delete', () => openDeleteModelModal(model), rowStatus),
+            button(tr('Eliminar', 'Delete'), () => openDeleteModelModal(model), rowStatus),
           );
           row.append(info, actions);
-          group.append(row);
+          groupCard.append(row);
         }
         content.append(group);
       }
@@ -2616,6 +2715,85 @@ function getProviderIcon(provider: string): HTMLElement {
       return legacy;
     return null;
   }
+  function openOtherUsageModal(): void {
+    const { body } = openModal(tr('Uso y límites de otros proveedores', 'Other providers usage & limits'));
+    body.append(
+      element(
+        'p',
+        'agy-muted',
+        tr(
+          'Estado real de cuotas, límites de contexto y respuesta del último test de generación por proveedor configurado. Nunca se fabrican cuotas no reportadas por el proveedor.',
+          'Real quota status, context limits and latest generation test by configured provider. Unreported provider quotas are never fabricated.',
+        ),
+      ),
+    );
+    const listWrap = element('div');
+    listWrap.textContent = tr('Cargando proveedores…', 'Loading providers…');
+    body.append(listWrap);
+    void storageAPI
+      .getCustomModels()
+      .then((models) => {
+        if (!body.isConnected) return;
+        listWrap.replaceChildren();
+        const enabled = models.filter((m) => m.enabled !== false);
+        if (!enabled.length) {
+          listWrap.append(element('p', 'agy-muted', tr('No hay modelos personalizados habilitados.', 'No enabled custom models.')));
+          return;
+        }
+        const byProvider = new Map<string, CustomModelEntry[]>();
+        for (const m of enabled) {
+          const key = m.provider || 'custom';
+          byProvider.set(key, [...(byProvider.get(key) || []), m]);
+        }
+        for (const [provider, items] of byProvider.entries()) {
+          const heading = element('h3', '', ` ${provider.toUpperCase()} (${items.length})`);
+          heading.style.marginTop = '12px';
+          heading.prepend(getProviderIcon(provider));
+          const isLocal = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite'].includes(provider);
+          const providerNote =
+            provider === 'google-cloudcode'
+              ? tr('Cuota administrada por tu pool de cuentas Google Cloud Code.', 'Quota managed by your Google Cloud Code account pool.')
+              : isLocal
+                ? tr('Ejecución local en tu equipo · sin límite de cuota remota.', 'Local execution on your machine · no remote quota limit.')
+                : tr('Proveedor externo · no consume cuota Gemini; límites gestionados por el proveedor.', 'External provider · does not consume Gemini quota; limits managed by provider.');
+          heading.append(createInfoIcon(providerNote));
+          listWrap.append(heading);
+          const card = element('div', 'agy-usage-card');
+          for (const m of items) {
+            const row = element('div', 'agy-usage-row');
+            const left = element('div');
+            const title = element('strong', '', ' ' + (m.displayName || m.name));
+            title.prepend(getModelIcon(m));
+            const ctx = typeof m.contextWindow === 'number' && m.contextWindow > 0
+              ? m.contextWindow >= 1_000_000
+                ? `${Math.round(m.contextWindow / 1_000_000)}M ctx`
+                : `${Math.round(m.contextWindow / 1024)}K ctx`
+              : '';
+            const out = typeof m.maxOutputTokens === 'number' && m.maxOutputTokens > 0
+              ? `${Math.round(m.maxOutputTokens / 1024)}K ${tr('salida', 'out')}`
+              : '';
+            left.append(title, element('div', 'agy-muted', [m.externalModelName, ctx, out].filter(Boolean).join(' · ')));
+            const right = element(
+              'span',
+              'agy-limit-chip',
+              generationSucceeded(m)
+                ? tr('Activo · Responde', 'Active · OK')
+                : generationFailed(m)
+                  ? tr('Sin respuesta', 'Offline')
+                  : isLocal
+                    ? tr('Local · Sin cuota', 'Local · Unlimited')
+                    : tr('Sin cuota medida', 'No measured quota'),
+            );
+            row.append(left, right);
+            card.append(row);
+          }
+          listWrap.append(card);
+        }
+      })
+      .catch((error) => {
+        listWrap.textContent = String(error);
+      });
+  }
   function injectCustomModelsSection(): void {
     const mount = findSettingsMount();
     const existing = document.getElementById('agy-custom-models-section');
@@ -2625,21 +2803,30 @@ function getProviderIcon(provider: string): HTMLElement {
     installStyles();
     const section = element('section');
     section.id = 'agy-custom-models-section';
-    section.setAttribute('aria-label', 'Custom Models');
+    section.setAttribute('aria-label', tr('Modelos personalizados', 'Custom Models'));
     const header = element('div', 'agy-toolbar');
-    const addModel = button('Add model', () => openModelModal(), undefined, true);
+    const title = element('h2', '', tr('Modelos personalizados', 'Custom Models'));
+    title.append(
+      createInfoIcon(
+        tr(
+          'Conexiones con proveedores externos, modelos locales (Ollama) y pasarelas remotas.',
+          'Provider connections, local models and remote gateways.',
+        ),
+      ),
+    );
+    const addModel = button(tr('Agregar modelo', 'Add model'), () => openModelModal(), undefined, true);
     addModel.id = 'agy-add-model';
-    header.append(element('h2', '', 'Custom Models'), addModel);
+    header.append(title, addModel);
     const actions = element('div', 'agy-actions');
     actions.append(
-      button('Discover local', discoverLocal),
-      button('Import', () => openImportExport('import')),
-      button('Export', () => openImportExport('export')),
-      button('Remote gateway', openGateway),
-      button('Diagnostics', openDiagnostics),
+      button(tr('Descubrir locales', 'Discover local'), discoverLocal),
+      button(tr('Importar', 'Import'), () => openImportExport('import')),
+      button(tr('Exportar', 'Export'), () => openImportExport('export')),
+      button(tr('Pasarela remota', 'Remote gateway'), openGateway),
+      button(tr('Diagnóstico', 'Diagnostics'), openDiagnostics),
     );
-    const search = field(section, 'Search models', 'agy-model-search', searchTerm, 'search');
-    search.placeholder = 'Search by name, model ID or provider';
+    const search = field(section, tr('Buscar modelos', 'Search models'), 'agy-model-search', searchTerm, 'search');
+    search.placeholder = tr('Buscar por nombre, ID o proveedor', 'Search by name, model ID or provider');
     search.addEventListener('input', () => {
       searchTerm = search.value.trim().toLowerCase();
       void renderCustomModelsList();
@@ -2648,15 +2835,11 @@ function getProviderIcon(provider: string): HTMLElement {
     content.id = 'agy-custom-models-content';
     const fleet = element('div', 'agy-fleet');
     fleet.id = 'agy-google-account-pool-section';
-    fleet.setAttribute('aria-label', 'Google account fleet and quotas');
+    fleet.setAttribute('aria-label', tr('Flota de cuentas Google y cuotas', 'Google account fleet and quotas'));
     fleet.hidden = true;
     const status = statusNode();
     status.id = 'agy-main-status';
-    section.prepend(
-      header,
-      element('p', 'agy-muted', 'Provider connections, local models and remote gateways.'),
-      actions,
-    );
+    section.prepend(header, actions);
     section.append(status, fleet, content);
     mount.append(section);
     void renderCustomModelsList();
@@ -2769,6 +2952,7 @@ function getProviderIcon(provider: string): HTMLElement {
             !leaf.classList.contains('agy-specialty-badge') &&
             !leaf.classList.contains('agy-generation-dot') &&
             !leaf.classList.contains('agy-picker-meta') &&
+            !leaf.closest('.agy-picker-icon') &&
             !leaf.closest('.agy-fuel-icon'),
         );
         const label = leaves.find(
@@ -2792,9 +2976,18 @@ function getProviderIcon(provider: string): HTMLElement {
         }
         let badge = node.querySelector<HTMLElement>('.agy-specialty-badge');
         if (!specialty) badge?.remove();
-        else if (!badge) badge = createSpecialtyBadge(specialty) || undefined;
+        else if (!badge) badge = createSpecialtyBadge(specialty, true) || undefined;
 
         const model = findPickerModel(headText);
+        let pickerIcon = node.querySelector<HTMLElement>('.agy-picker-icon');
+        if (!model) pickerIcon?.remove();
+        else if (!pickerIcon) {
+          pickerIcon = element('span', 'agy-picker-icon');
+          pickerIcon.append(getModelIcon(model));
+          const iconTarget = label || nameAnchor;
+          if (iconTarget && iconTarget.parentElement) iconTarget.before(pickerIcon);
+          else node.prepend(pickerIcon);
+        }
         let dot = node.querySelector<HTMLElement>('.agy-generation-dot');
         if (!model) dot?.remove();
         else {
@@ -2844,7 +3037,7 @@ function getProviderIcon(provider: string): HTMLElement {
       .then((models) => {
         pickerSpecialties = new Map(
           models
-            .filter((model) => typeof model.specialty === 'string' && SPECIALTIES[model.specialty as string])
+            .filter((model) => !!resolveSpecialtySpec(model.specialty))
             .map((model): [string, string] => [String(model.displayName || model.name), String(model.specialty)]),
         );
         pickerModels = new Map(
@@ -2857,9 +3050,28 @@ function getProviderIcon(provider: string): HTMLElement {
         if (pickerSearch?.menu === menu) pickerSearch.update();
       })
       .catch(() => undefined);
+    const usageItem = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
+      .find((node) => !node.closest('.agy-model-search-box') && /^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)$/i.test(node.textContent?.trim() || ''));
+    let otherUsageBtn: HTMLButtonElement | undefined;
+    if (usageItem && !menu.querySelector('.agy-other-usage-item')) {
+      otherUsageBtn = element('button', 'agy-other-usage-item') as HTMLButtonElement;
+      otherUsageBtn.type = 'button';
+      const left = element('span', 'agy-other-usage-left');
+      const iconSvg = usageItem.querySelector('svg')?.cloneNode(true);
+      if (iconSvg) left.append(iconSvg);
+      left.append(element('span', '', isSpanishUi() ? 'Ver uso (otros)' : 'View Usage (other)'));
+      otherUsageBtn.append(left, element('span', 'agy-other-usage-chev', '›'));
+      otherUsageBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openOtherUsageModal();
+      });
+      usageItem.after(otherUsageBtn);
+    }
     const items = () => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
       .filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-        !node.closest('.agy-model-search-box') && !/^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)/i.test(node.textContent?.trim() || ''));
+        !node.closest('.agy-model-search-box') &&
+        !node.classList.contains('agy-other-usage-item') &&
+        !/^(?:View\s+Usage|Ver\s+uso|Ver\s+consumo)/i.test(node.textContent?.trim() || ''));
     const restore = (node: HTMLElement) => {
       const old = displays.get(node);
       if (!old) return;
@@ -2927,6 +3139,8 @@ function getProviderIcon(provider: string): HTMLElement {
       for (const dot of menu.querySelectorAll('.agy-generation-dot')) dot.remove();
       for (const fuel of menu.querySelectorAll('.agy-fuel-icon')) fuel.remove();
       for (const meta of menu.querySelectorAll('.agy-picker-meta')) meta.remove();
+      for (const icon of menu.querySelectorAll('.agy-picker-icon')) icon.remove();
+      otherUsageBtn?.remove();
       for (const leaf of menu.querySelectorAll('.agy-hide-native-badge')) leaf.classList.remove('agy-hide-native-badge');
       box.remove(); empty.remove();
     } };
