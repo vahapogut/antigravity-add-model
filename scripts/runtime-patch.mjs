@@ -219,28 +219,40 @@ function validateSharedLsArgs(readVendorFile, serverTree, spread) {
     unsupported(defaultsFile, 'baseLsArgs must return a literal args array');
   const elements = helper.body.statements[0].expression.elements;
   const opts = helper.parameters[0].name.text;
-  // The only spread in the inspected helper is its optional legacy CSRF flag.
+  // Recognize only known optional flags; arbitrary spreads could override endpoints.
   for (const element of elements.filter(ts.isSpreadElement)) {
     const value = element.expression;
     const conditional = ts.isParenthesizedExpression(value) && value.expression;
-    const property = (node) =>
+    const property = (node, name) =>
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === opts &&
-      node.name.text === 'csrfToken';
+      node.name.text === name;
+    const csrfValue = (node) => property(node, 'csrfToken');
+    const httpPortValue = (node) =>
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'String' &&
+      node.arguments.length === 1 &&
+      property(node.arguments[0], 'httpServerPort');
     if (
       !conditional ||
       !ts.isConditionalExpression(conditional) ||
       !ts.isBinaryExpression(conditional.condition) ||
-      !property(conditional.condition.left) ||
       conditional.condition.operatorToken.kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken ||
       !ts.isIdentifier(conditional.condition.right) ||
       conditional.condition.right.text !== 'undefined' ||
       !ts.isArrayLiteralExpression(conditional.whenTrue) ||
       conditional.whenTrue.elements.length !== 2 ||
       !ts.isStringLiteral(conditional.whenTrue.elements[0]) ||
-      conditional.whenTrue.elements[0].text !== '--csrf_token' ||
-      !property(conditional.whenTrue.elements[1]) ||
+      !(
+        (property(conditional.condition.left, 'csrfToken') &&
+          conditional.whenTrue.elements[0].text === '--csrf_token' &&
+          csrfValue(conditional.whenTrue.elements[1])) ||
+        (property(conditional.condition.left, 'httpServerPort') &&
+          conditional.whenTrue.elements[0].text === '--http_server_port' &&
+          httpPortValue(conditional.whenTrue.elements[1]))
+      ) ||
       !ts.isArrayLiteralExpression(conditional.whenFalse) ||
       conditional.whenFalse.elements.length
     )

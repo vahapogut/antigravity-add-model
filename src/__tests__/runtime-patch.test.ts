@@ -5,6 +5,7 @@ import {
   legacySharedLsDefaults,
   legacySharedLsServer,
   sharedLsDefaults,
+  sharedLsDefaults240,
   sharedLsServer,
 } from './fixtures/shared-ls-runtime';
 
@@ -103,6 +104,33 @@ function serverFixture(source = vendorServer, defaults?: string) {
 }
 
 describe('vendor runtime adapter', () => {
+  it('accepts the 2.40 optional HTTP port and preserves it for local and WSL launches', async () => {
+    const server = sharedLsServer.replace('httpsServerPort: port,', 'httpsServerPort: port, httpServerPort: 60124,');
+    const f = serverFixture(server, sharedLsDefaults240);
+    for (const options of [{}, { wsl: { distro: 'Ubuntu' } }]) {
+      const result = await f.exports.startLanguageServer(60123, 'csrf', options);
+      expect(result.args[result.args.indexOf('--http_server_port') + 1]).toBe('60124');
+      expect(result.args[result.args.indexOf('--api_server_url') + 1]).toBe(
+        'wsl' in options ? 'https://generativelanguage.googleapis.com' : 'http://localhost:61001',
+      );
+    }
+  });
+
+  it.each([
+    sharedLsDefaults240.replace("'--http_server_port'", "'--api_server_url'"),
+    sharedLsDefaults240.replace('String(opts.httpServerPort)', 'String(opts.csrfToken)'),
+    sharedLsDefaults240.replace('String(opts.httpServerPort)', 'getPort(opts.httpServerPort)'),
+    sharedLsDefaults240.replace('opts.httpServerPort !== undefined', 'opts.csrfToken !== undefined'),
+    sharedLsDefaults240.replace(
+      ': []),\n    ...(opts.csrfToken',
+      ": ['--api_server_url', 'https://other.example']),\n    ...(opts.csrfToken",
+    ),
+  ])('rejects unsafe variations of the optional HTTP port spread', (defaults) => {
+    expect(() => fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults }).plan()).toThrow(
+      'UNSUPPORTED_RUNTIME',
+    );
+  });
+
   it('inspects shared defaults without evaluating vendor code or editing the shared module', () => {
     const defaults = `throw new Error('must not execute');\n${sharedLsDefaults}`;
     const f = fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults });
