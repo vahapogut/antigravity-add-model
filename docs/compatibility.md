@@ -36,7 +36,7 @@ every future Antigravity release. CI uses controlled Electron mocks and syntheti
 ASAR packages; it does not log in to Google. CI includes macOS for filesystem
 behavior, not proof of macOS IDE model generation, signing, or UI support.
 
-## Standalone 2.32 to 2.35 shared language-server defaults
+## Standalone 2.32 and later shared language-server defaults
 
 Since 2.32 the standalone app no longer keeps the endpoint flags in
 `dist/languageServer.js`. Before this change the installer refused these
@@ -62,6 +62,12 @@ keeping the API endpoint literals in `dist/languageServer.js`. The installer
 recognizes this layout by inspecting the import, helper, exported HTTPS
 defaults and optional CSRF argument spread without executing vendor code.
 Unknown spreads, endpoint overrides and altered helper layouts are refused.
+
+Standalone 2.40.0 additionally includes an optional `--http_server_port`
+spread in the shared defaults. The installer recognizes that exact layout
+without modifying the shared module. Preflight was checked against an installed
+Windows 2.40.0 archive; this does not establish live UI or model-generation
+compatibility.
 
 Only the local startup argument array is redirected to the proxy. The shared
 module is left byte-for-byte intact, so other launchers and WSL keep the vendor

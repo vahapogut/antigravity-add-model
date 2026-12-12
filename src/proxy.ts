@@ -145,7 +145,9 @@ import {
   fallbackModelDisplayName,
   localModelSlug,
   mergeCloudCodeCatalog,
+  mergeAICodeOrchestratorModelRoles,
   mergeOrchestratorModelRoles,
+  type NativeModelRole,
   type OrchestratorRoleIds,
 } from './proxy/modelCatalog';
 import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
@@ -626,9 +628,13 @@ function forwardCloudCodeCatalog(
 
 function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
   const models = loadCustomModels();
-  // The language server polls listExperiments; without an opted-in model, skip the identity
+  // Every enabled model is listed in both dropdowns by default; a saved `nativeRoles`
+  // narrows the roles and an empty array keeps the model out of both dropdowns.
+  const rolesFor = (model: CustomModel): NativeModelRole[] =>
+    Array.isArray(model.nativeRoles) ? model.nativeRoles : ['orchestrator', 'executor'];
+  // The language server polls listExperiments; when no model is listed, skip the identity
   // allocation (a file lock and a write) and forward the response untouched.
-  if (!models.some((model) => Array.isArray(model.nativeRoles) && model.nativeRoles.length > 0)) {
+  if (!models.some((model) => rolesFor(model).length > 0)) {
     return { orchestrators: [], executors: [] };
   }
   const identities = modelIdentities(models);
@@ -637,8 +643,8 @@ function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
   const seenOrchestrators = new Set<string>();
   const seenExecutors = new Set<string>();
   for (const model of models) {
-    const roles = model.nativeRoles;
-    if (!Array.isArray(roles) || roles.length === 0) continue;
+    const roles = rolesFor(model);
+    if (roles.length === 0) continue;
     const identity = identities.get(model.name);
     if (!identity?.placeholderId || !identity.catalogId) continue;
     if (roles.includes('orchestrator') && !seenOrchestrators.has(identity.catalogId)) {
@@ -653,19 +659,26 @@ function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
   return { orchestrators, executors };
 }
 
-/** Forward `/v1internal:listExperiments` and append opted-in catalog IDs to `orchestrator-model-roles` only. */
-function forwardCloudCodeExperiments(
+const AICODE_ORIGIN = 'https://aicode.googleapis.com';
+
+/** Apply the saved model roles to every successful experiment refresh. */
+function forwardExperiments(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   body: Buffer,
   targetUrl: string,
   roleIds: OrchestratorRoleIds,
+  mergeRoles = mergeOrchestratorModelRoles,
 ): void {
   const parsedUrl = new URL(req.url!, targetUrl);
   const fwdHeaders = forwardingHeaders(req.headers);
   fwdHeaders['host'] = parsedUrl.host;
   fwdHeaders['content-length'] = String(body.length);
-  delete fwdHeaders['accept-encoding'];
+  if (targetUrl === AICODE_ORIGIN) fwdHeaders['accept-encoding'] = 'identity';
+  else delete fwdHeaders['accept-encoding'];
+  // Upstream validators describe Google's configuration, not the locally merged roles.
+  delete fwdHeaders['if-none-match'];
+  delete fwdHeaders['if-modified-since'];
 
   let responded = false;
   const fail = (status: number, message: string) => {
@@ -714,10 +727,13 @@ function forwardCloudCodeExperiments(
         if (googleRes.statusCode && googleRes.statusCode >= 200 && googleRes.statusCode < 300 && uncompressed) {
           try {
             const parsed = JSON.parse(rawBody.toString('utf8'));
-            const merged = mergeOrchestratorModelRoles(parsed, roleIds);
+            const merged = mergeRoles(parsed, roleIds);
             if (merged.changed) {
               outBody = Buffer.from(JSON.stringify(merged.payload), 'utf8');
               delete resHeaders['content-encoding'];
+              delete resHeaders.etag;
+              delete resHeaders['last-modified'];
+              resHeaders['cache-control'] = 'no-store';
               resHeaders['content-length'] = String(outBody.length);
             }
           } catch {
@@ -734,6 +750,9 @@ function forwardCloudCodeExperiments(
     googleReq.destroy();
   });
   googleReq.on('error', (error) => fail(502, error.message));
+  res.once('close', () => {
+    if (!res.writableEnded) googleReq.destroy();
+  });
   trackUpstream(googleReq);
 
   if (body.length > 0) googleReq.write(body);
@@ -778,12 +797,15 @@ function forwardToGoogle(
   res: http.ServerResponse,
   reqBody: Buffer,
   nativeSubagent?: NativeSubagentRouting,
-  cloudCodeOrigin?: string,
+  upstreamOrigin?: string,
 ): void {
-  const isCloudCodeUrl = req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode');
-  const targetUrl = isCloudCodeUrl
-    ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
-    : 'https://generativelanguage.googleapis.com';
+  const isCloudCodeUrl =
+    upstreamOrigin !== AICODE_ORIGIN && (req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode'));
+  const targetUrl =
+    upstreamOrigin ||
+    (isCloudCodeUrl
+      ? cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
+      : 'https://generativelanguage.googleapis.com');
   const parsedUrl = new URL(req.url!, targetUrl);
 
   const headers = forwardingHeaders(req.headers);
@@ -855,7 +877,7 @@ function forwardToGoogle(
             log,
           },
           nativeSubagent,
-          cloudCodeOrigin || targetUrl,
+          targetUrl,
         )
           .then((handled) => {
             if (handled || stoppingProxy || res.destroyed || res.writableEnded) return;
@@ -1428,6 +1450,24 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
     if (bodyRejected || rejectDuringShutdown(res)) return;
 
     const fullBody = Buffer.concat(bodyChunks);
+
+    // AICode accounts fetch their final role lists here, independently of Cloud Code.
+    if (
+      /^\/(?:v1alpha|v1beta|v1main)[:/]/.test(requestUrl.pathname) &&
+      !/^\/v1beta\/models(?:\/|$)/.test(requestUrl.pathname)
+    ) {
+      if (req.method === 'GET' && requestUrl.pathname === '/v1alpha:fetchConfig') {
+        const roleIds = optedInOrchestratorRoleIds();
+        if (roleIds.orchestrators.length || roleIds.executors.length) {
+          log.info('[Proxy] Intercepting AICode fetchConfig for opted-in Orchestrator/Executor roles');
+          forwardExperiments(req, res, fullBody, AICODE_ORIGIN, roleIds, mergeAICodeOrchestratorModelRoles);
+          return;
+        }
+      }
+      forwardToGoogle(req, res, fullBody, undefined, AICODE_ORIGIN);
+      return;
+    }
+
     const bodyStr = fullBody.toString('utf-8');
 
     log.info(`[Proxy] Request: ${req.method} ${req.url}`);
@@ -1469,14 +1509,14 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
       return;
     }
 
-    // 1b. Intercept /v1internal:listExperiments when at least one enabled model opts into nativeRoles
+    // 1b. Intercept /v1internal:listExperiments when any enabled model is listed in the role dropdowns
     if (req.url!.includes('/v1internal:listExperiments')) {
       const roleIds = optedInOrchestratorRoleIds();
       if (roleIds.orchestrators.length > 0 || roleIds.executors.length > 0) {
         log.info('[Proxy] Intercepting listExperiments request for opted-in Orchestrator/Executor roles');
         const routing = cloudCodeRouting;
         if (!routing) {
-          forwardCloudCodeExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
+          forwardExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
           return;
         }
         const controller = new AbortController();
@@ -1488,7 +1528,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           .then((origin) => {
             res.off('close', cancel);
             if (!res.destroyed && !res.writableEnded) {
-              forwardCloudCodeExperiments(req, res, fullBody, origin, roleIds);
+              forwardExperiments(req, res, fullBody, origin, roleIds);
             }
           });
         return;

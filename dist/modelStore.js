@@ -203,8 +203,7 @@ class ModelStore {
         const valid = (0, schemaValidator_1.validateCustomModel)(model);
         if (!valid.valid)
             throw new Error(valid.error);
-        if (Array.isArray(model.nativeRoles) && model.nativeRoles.length === 0)
-            delete model.nativeRoles;
+        // `nativeRoles: []` is the explicit opt-out for both dropdowns and is kept as saved.
         if (existing &&
             (model.provider !== existing.provider || new URL(model.apiUrl).origin !== new URL(existing.apiUrl).origin)) {
             if ((existing.apiKey && existing.apiKey !== 'none' && (!model.apiKey || isMaskedSecret(model.apiKey))) ||

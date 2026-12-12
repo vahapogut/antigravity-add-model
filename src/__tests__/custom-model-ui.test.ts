@@ -459,10 +459,10 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.input('agy-thinking-budget').value).toBe('8192');
   });
 
-  it('defaults Orchestrator/Executor dropdown opt-in to off and round-trips nativeRoles', async () => {
+  it('defaults the Orchestrator/Executor dropdowns to both and round-trips nativeRoles', async () => {
     const f = await fixture(undefined, [model]);
     await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
-    expect(f.input('agy-native-roles').value).toBe('');
+    expect(f.input('agy-native-roles').value).toBe('orchestrator,executor');
 
     f.input('agy-native-roles', 'orchestrator');
     await f.click('Save model');
@@ -478,7 +478,7 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.input('agy-native-roles').value).toBe('orchestrator,executor');
     f.input('agy-native-roles', '');
     await f.click('Save model');
-    expect(f.getModels()[0].nativeRoles).toBeUndefined();
+    expect(f.getModels()[0].nativeRoles).toEqual([]);
   });
 
   it('round-trips the optional native compaction threshold without changing model limits or effort', async () => {

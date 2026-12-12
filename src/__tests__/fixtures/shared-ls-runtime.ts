@@ -17,6 +17,13 @@ function baseLsArgs(opts) {
 }
 `;
 
+// 2.40 adds an optional HTTP port while retaining the conditional CSRF argument.
+export const sharedLsDefaults240 = sharedLsDefaults.replace(
+  '    ...(opts.csrfToken !== undefined',
+  "    ...(opts.httpServerPort !== undefined ? ['--http_server_port', String(opts.httpServerPort)] : []),\n" +
+    '    ...(opts.csrfToken !== undefined',
+);
+
 export const sharedLsServer = `
 const lsDefaults_1 = require('./lsDefaults');
 exports.startLanguageServer = startLanguageServer;

@@ -8,6 +8,7 @@ exports.effortGroupConflicts = effortGroupConflicts;
 exports.matchesModelSlug = matchesModelSlug;
 exports.fallbackModelDisplayName = fallbackModelDisplayName;
 exports.catalogDisplayNames = catalogDisplayNames;
+exports.mergeAICodeOrchestratorModelRoles = mergeAICodeOrchestratorModelRoles;
 exports.mergeOrchestratorModelRoles = mergeOrchestratorModelRoles;
 exports.mergeCloudCodeCatalog = mergeCloudCodeCatalog;
 exports.withEffortGroups = withEffortGroups;
@@ -118,9 +119,34 @@ function catalogDisplayNames(models, upstream = {}) {
     }
     return labels;
 }
+const ORCHESTRATOR_ROLES_FLAG = 'orchestrator-model-roles';
+/** AICode's fetchConfig wraps the same flags in an experiment config. */
+function mergeAICodeOrchestratorModelRoles(upstream, roles) {
+    if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
+        return { changed: false, payload: upstream };
+    }
+    const root = upstream;
+    const configKey = 'experiment_config' in root ? 'experiment_config' : 'experimentConfig';
+    const experimentConfig = root[configKey] ?? {};
+    if (typeof experimentConfig !== 'object' || Array.isArray(experimentConfig)) {
+        return { changed: false, payload: upstream };
+    }
+    const config = experimentConfig;
+    const flagsKey = 'experiment_flags' in config || (configKey === 'experiment_config' && !('experimentFlags' in config))
+        ? 'experiment_flags'
+        : 'experimentFlags';
+    const merged = mergeOrchestratorModelRoles({ flags: config[flagsKey] }, roles);
+    if (!merged.changed)
+        return { changed: false, payload: upstream };
+    const { flags } = merged.payload;
+    return {
+        changed: true,
+        payload: { ...root, [configKey]: { ...config, [flagsKey]: flags } },
+    };
+}
 /**
- * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
- * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
+ * Advertise local roles on every successful experiment refresh. If the server
+ * omits the role flag, supply it from saved models so the picker still has them.
  */
 function mergeOrchestratorModelRoles(upstream, roles) {
     if (!roles.orchestrators.length && !roles.executors.length)
@@ -129,66 +155,59 @@ function mergeOrchestratorModelRoles(upstream, roles) {
         return { changed: false, payload: upstream };
     }
     const root = upstream;
-    if (!Array.isArray(root.flags))
+    const flags = Array.isArray(root.flags) ? root.flags : [];
+    if (root.flags != null && !Array.isArray(root.flags))
         return { changed: false, payload: upstream };
-    const flagIndex = root.flags.findIndex((entry) => Boolean(entry) &&
+    const flagIndex = flags.findIndex((entry) => Boolean(entry) &&
         typeof entry === 'object' &&
         !Array.isArray(entry) &&
-        entry.name === 'orchestrator-model-roles');
-    if (flagIndex < 0)
-        return { changed: false, payload: upstream };
-    const flag = root.flags[flagIndex];
-    const valueKey = typeof flag.stringValue === 'string'
+        entry.name === ORCHESTRATOR_ROLES_FLAG);
+    const flag = flags[flagIndex];
+    const valueKey = typeof flag?.stringValue === 'string'
         ? 'stringValue'
-        : typeof flag.string_value === 'string'
+        : typeof flag?.string_value === 'string'
             ? 'string_value'
             : null;
-    if (!valueKey)
-        return { changed: false, payload: upstream };
-    let decoded;
-    try {
-        decoded = JSON.parse(flag[valueKey]);
-    }
-    catch {
-        return { changed: false, payload: upstream };
-    }
-    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
-        return { changed: false, payload: upstream };
-    }
-    const roleMap = decoded;
-    if (!Array.isArray(roleMap.orchestrators) || !Array.isArray(roleMap.executors)) {
-        return { changed: false, payload: upstream };
-    }
-    const appendUnique = (existing, additions) => {
-        const seen = new Set(existing);
-        const next = [...existing];
-        let added = false;
-        for (const id of additions) {
-            if (!id || seen.has(id))
-                continue;
-            seen.add(id);
-            next.push(id);
-            added = true;
+    let roleMap = {};
+    if (flag && valueKey) {
+        try {
+            const decoded = JSON.parse(flag[valueKey]);
+            if (decoded && typeof decoded === 'object' && !Array.isArray(decoded))
+                roleMap = decoded;
         }
-        return { next, added };
-    };
-    const orchestrators = appendUnique(roleMap.orchestrators, roles.orchestrators);
-    const executors = appendUnique(roleMap.executors, roles.executors);
-    if (!orchestrators.added && !executors.added)
+        catch {
+            // A malformed value must not erase the locally configured roles.
+        }
+    }
+    const nativeOrchestrators = Array.isArray(roleMap.orchestrators) ? roleMap.orchestrators : [];
+    const nativeExecutors = Array.isArray(roleMap.executors) ? roleMap.executors : [];
+    if (Array.isArray(roleMap.orchestrators) &&
+        Array.isArray(roleMap.executors) &&
+        roles.orchestrators.every((id) => nativeOrchestrators.includes(id)) &&
+        roles.executors.every((id) => nativeExecutors.includes(id))) {
         return { changed: false, payload: upstream };
+    }
+    const appendUnique = (existing, additions) => [
+        ...existing,
+        ...new Set(additions.filter((id) => id && !existing.includes(id))),
+    ];
     const updatedFlag = {
-        ...flag,
-        [valueKey]: JSON.stringify({
+        // When a server supplies a non-string flag, replace it rather than mixing
+        // two protobuf value types in the same flag.
+        ...(valueKey ? flag : { name: ORCHESTRATOR_ROLES_FLAG }),
+        [valueKey ?? 'stringValue']: JSON.stringify({
             ...roleMap,
-            orchestrators: orchestrators.next,
-            executors: executors.next,
+            orchestrators: appendUnique(nativeOrchestrators, roles.orchestrators),
+            executors: appendUnique(nativeExecutors, roles.executors),
         }),
     };
     return {
         changed: true,
         payload: {
             ...root,
-            flags: root.flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
+            flags: flagIndex < 0
+                ? [...flags, updatedFlag]
+                : flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
         },
     };
 }
