@@ -174,21 +174,22 @@ function post(url: string, body = '{}') {
   });
 }
 
-it('uses the AICode endpoint for fetchConfig and merges roles from the saved model settings', async () => {
-  const upstream = await serve((_req, res) => {
-    res.setHeader('content-type', 'application/json');
-    res.end(
-      JSON.stringify({
-        experimentConfig: {
-          experimentFlags: [
-            {
-              name: 'orchestrator-model-roles',
-              stringValue: JSON.stringify({ orchestrators: ['gemini-4-neon'], executors: ['gemini-4-hydrogen'] }),
-            },
-          ],
-        },
-      }),
-    );
+it('keeps configured roles in AICode fetchConfig across startup and periodic refreshes', async () => {
+  const nativeRoles = { orchestrators: ['gemini-4-neon'], executors: ['gemini-4-hydrogen'] };
+  const unrelatedFlag = { name: 'other', boolValue: true };
+  const lastModified = 'Tue, 01 Dec 2026 00:00:00 GMT';
+  let poll = 0;
+  const upstream = await serve((req, res) => {
+    if (req.headers['if-none-match'] || req.headers['if-modified-since']) {
+      res.writeHead(304).end();
+      return;
+    }
+    const flags: { name: string; boolValue?: boolean; stringValue?: string }[] = [unrelatedFlag];
+    if (++poll === 1) {
+      flags.push({ name: 'orchestrator-model-roles', stringValue: JSON.stringify(nativeRoles) });
+    }
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"google-config"', 'last-modified': lastModified });
+    res.end(JSON.stringify({ experimentConfig: { experimentFlags: flags } }));
   });
   const proxy = await proxyFixture(upstream, [
     {
@@ -210,14 +211,25 @@ it('uses the AICode endpoint for fetchConfig and merges roles from the saved mod
     },
   ]);
 
-  const response = await fetch(`${proxy.url}/v1alpha:fetchConfig`);
-  expect(response.status).toBe(200);
-  expect(proxy.forwarded[0].target).toBe('https://aicode.googleapis.com/v1alpha:fetchConfig');
-  const { experimentConfig } = await response.json();
-  expect(JSON.parse(experimentConfig.experimentFlags[0].stringValue)).toEqual({
-    orchestrators: ['gemini-4-neon', 'custom-auto-role'],
-    executors: ['gemini-4-hydrogen', 'custom-test-role', 'custom-auto-role'],
-  });
+  for (const native of [nativeRoles, { orchestrators: [], executors: [] }]) {
+    const response = await fetch(`${proxy.url}/v1alpha:fetchConfig`, {
+      headers: { 'if-none-match': '"google-config"', 'if-modified-since': lastModified },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.has('etag')).toBe(false);
+    expect(response.headers.has('last-modified')).toBe(false);
+    const { experimentConfig } = await response.json();
+    expect(experimentConfig.experimentFlags[0]).toEqual(unrelatedFlag);
+    expect(JSON.parse(experimentConfig.experimentFlags[1].stringValue)).toEqual({
+      orchestrators: [...native.orchestrators, 'custom-auto-role'],
+      executors: [...native.executors, 'custom-test-role', 'custom-auto-role'],
+    });
+  }
+  expect(proxy.forwarded.map(({ target }) => target)).toEqual([
+    'https://aicode.googleapis.com/v1alpha:fetchConfig',
+    'https://aicode.googleapis.com/v1alpha:fetchConfig',
+  ]);
 });
 
 describe('mergeOrchestratorModelRoles', () => {
@@ -306,8 +318,6 @@ describe('mergeOrchestratorModelRoles', () => {
       changed: false,
       payload: merged.payload,
     });
-    const missing = { experimentConfig: { experimentFlags: [flags[0]] } };
-    expect(mergeAICodeOrchestratorModelRoles(missing, roles)).toEqual({ changed: false, payload: missing });
   });
 
   it('adds no duplicates and never reorders or removes existing entries', () => {
@@ -329,25 +339,31 @@ describe('mergeOrchestratorModelRoles', () => {
     expect(parsed.executors).toEqual(['gemini-4-hydrogen', 'custom-exec']);
   });
 
-  it('leaves response unchanged when flag is missing, malformed, or response has unexpected shape', () => {
+  it('leaves responses with an unexpected shape unchanged', () => {
     const roles = { orchestrators: ['custom-a'], executors: ['custom-b'] };
-    const cases: unknown[] = [
-      null,
-      [],
-      {},
-      { flags: 'not-an-array' },
-      { flags: [{ name: 'other-flag', stringValue: '{}' }] },
-      { flags: [{ name: 'orchestrator-model-roles', boolValue: true }] },
-      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{not-valid-json' }] },
-      { flags: [{ name: 'orchestrator-model-roles', stringValue: '[]' }] },
-      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{"orchestrators":["a"]}' }] },
-      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{"orchestrators":"a","executors":[]}' }] },
-    ];
-    for (const payload of cases) {
+    for (const payload of [null, [], { flags: 'not-an-array' }]) {
       const result = mergeOrchestratorModelRoles(payload, roles);
       expect(result.changed).toBe(false);
       expect(result.payload).toBe(payload);
     }
+  });
+
+  it('keeps valid native roles if the other list is missing from the flag', () => {
+    const upstream = {
+      experiment_config: {
+        experiment_flags: [{ name: 'orchestrator-model-roles', string_value: '{"orchestrators":["native"]}' }],
+      },
+    };
+    const merged = mergeAICodeOrchestratorModelRoles(upstream, {
+      orchestrators: ['custom-a'],
+      executors: ['custom-b'],
+    });
+    const [flag] = (merged.payload as typeof upstream).experiment_config.experiment_flags;
+    expect(merged.changed).toBe(true);
+    expect(JSON.parse(flag.string_value)).toEqual({
+      orchestrators: ['native', 'custom-a'],
+      executors: ['custom-b'],
+    });
   });
 });
 
@@ -555,10 +571,11 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     expect(roles.executors).not.toContain('custom-disabled-eps');
   });
 
-  it('passes missing flag, malformed JSON, and non-200 responses through unchanged', async () => {
+  it('repairs omitted or invalid role flags and keeps upstream errors intact', async () => {
     const responses = [
-      { status: 200, body: '{"flags":[{"name":"other","boolValue":true}]}' },
+      { status: 200, body: '{}' },
       { status: 200, body: '{"flags":[{"name":"orchestrator-model-roles","stringValue":"{broken"}]}' },
+      { status: 200, body: '{"flags":[{"name":"orchestrator-model-roles","boolValue":true}]}' },
       { status: 403, body: '{"error":{"status":"PERMISSION_DENIED"}}' },
     ];
     let index = 0;
@@ -574,10 +591,20 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
       makeModel('models/orch', 'planner-alpha', { nativeRoles: ['orchestrator'] }),
     ]);
 
-    for (const expected of responses) {
+    for (const { status, body } of responses) {
       const result = await post(`${proxy.url}/v1internal:listExperiments`);
-      expect(result.status).toBe(expected.status);
-      expect(result.body.toString('utf8')).toBe(expected.body);
+      expect(result.status).toBe(status);
+      if (status === 403) {
+        expect(result.body.toString('utf8')).toBe(body);
+        continue;
+      }
+      const { flags } = JSON.parse(result.body.toString('utf8'));
+      expect(flags).toEqual([
+        {
+          name: 'orchestrator-model-roles',
+          stringValue: JSON.stringify({ orchestrators: ['custom-planner-alpha'], executors: [] }),
+        },
+      ]);
     }
   });
 });

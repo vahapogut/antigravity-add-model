@@ -165,7 +165,7 @@ Every enabled custom model is listed in Antigravity's native **Orchestrator Mode
 }
 ```
 
-An omitted `nativeRoles` means both roles; `[]` keeps the model out of both dropdowns. Restart the desktop app after saving the roles so its language server refreshes the role lists. The local proxy appends the listed models' catalog IDs to the existing `orchestrator-model-roles` flag in Cloud Code `listExperiments` and AICode `fetchConfig` responses. Both routes preserve the native entries and their order. An explicitly configured `AICODE_ENDPOINT_URL` takes precedence over the addon's local AICode route.
+An omitted `nativeRoles` means both roles; `[]` keeps the model out of both dropdowns. Restart the desktop app after saving the roles so its language server refreshes the role lists. The local proxy applies the saved roles to Cloud Code `listExperiments` and AICode `fetchConfig` on startup and on subsequent refreshes. It preserves native entries and their order when present and supplies the configured custom entries when the upstream response omits the role flag. An explicitly configured `AICODE_ENDPOINT_URL` takes precedence over the addon's local AICode route.
 
 ## Effort groups
 

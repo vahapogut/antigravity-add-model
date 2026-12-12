@@ -89,11 +89,13 @@ function serverFixture(source = vendorServer, defaults?: string) {
   > = {};
   const record = vi.fn();
   const startProxy = vi.fn().mockResolvedValue(61001);
+  const process = { env: { HOST_ENV: 'preserved' } };
   const sharedExports = {};
   if (defaults !== undefined) runInNewContext(defaults, { exports: sharedExports });
   runInNewContext(patched, {
     exports,
     record,
+    process,
     require: (name: string) => {
       if (name === './lsDefaults') return sharedExports;
       expect(name).toBe('./modelPatch/proxy');
@@ -105,14 +107,25 @@ function serverFixture(source = vendorServer, defaults?: string) {
 
 describe('vendor runtime adapter', () => {
   it('accepts the 2.40 optional HTTP port and preserves it for local and WSL launches', async () => {
-    const server = sharedLsServer.replace('httpsServerPort: port,', 'httpsServerPort: port, httpServerPort: 60124,');
+    const server = sharedLsServer
+      .replace('httpsServerPort: port,', 'httpsServerPort: 0, httpServerPort: port,')
+      .replace(
+        'const env = { ...loginShellEnv, ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf };',
+        "const env = { ...process.env, ...loginShellEnv };\n    env['ANTIGRAVITY_SERVER_CSRF_TOKEN'] = csrf;",
+      );
     const f = serverFixture(server, sharedLsDefaults240);
     for (const options of [{}, { wsl: { distro: 'Ubuntu' } }]) {
       const result = await f.exports.startLanguageServer(60123, 'csrf', options);
-      expect(result.args[result.args.indexOf('--http_server_port') + 1]).toBe('60124');
+      expect(result.args[result.args.indexOf('--http_server_port') + 1]).toBe('60123');
       expect(result.args[result.args.indexOf('--api_server_url') + 1]).toBe(
         'wsl' in options ? 'https://generativelanguage.googleapis.com' : 'http://localhost:61001',
       );
+      expect(result.env).toMatchObject({
+        HOST_ENV: 'preserved',
+        VENDOR_ENV: 'preserved',
+        ANTIGRAVITY_SERVER_CSRF_TOKEN: 'csrf',
+      });
+      expect(result.env?.AICODE_ENDPOINT_URL).toBe('wsl' in options ? undefined : 'http://localhost:61001');
     }
   });
 

@@ -661,7 +661,7 @@ function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
 
 const AICODE_ORIGIN = 'https://aicode.googleapis.com';
 
-/** Append opted-in catalog IDs to the existing `orchestrator-model-roles` flag only. */
+/** Apply the saved model roles to every successful experiment refresh. */
 function forwardExperiments(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -676,6 +676,9 @@ function forwardExperiments(
   fwdHeaders['content-length'] = String(body.length);
   if (targetUrl === AICODE_ORIGIN) fwdHeaders['accept-encoding'] = 'identity';
   else delete fwdHeaders['accept-encoding'];
+  // Upstream validators describe Google's configuration, not the locally merged roles.
+  delete fwdHeaders['if-none-match'];
+  delete fwdHeaders['if-modified-since'];
 
   let responded = false;
   const fail = (status: number, message: string) => {
@@ -729,6 +732,8 @@ function forwardExperiments(
               outBody = Buffer.from(JSON.stringify(merged.payload), 'utf8');
               delete resHeaders['content-encoding'];
               delete resHeaders.etag;
+              delete resHeaders['last-modified'];
+              resHeaders['cache-control'] = 'no-store';
               resHeaders['content-length'] = String(outBody.length);
             }
           } catch {
