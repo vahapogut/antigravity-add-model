@@ -13,7 +13,8 @@ exports.mapGoogleChunkToGemini = mapGoogleChunkToGemini;
 exports.getGoogleApiUrl = getGoogleApiUrl;
 // ─── Request Translation (Passthrough) ────────────────────────────────────
 /**
- * Google AI Studio uses the same Gemini format — just pass through.
+ * Google AI Studio uses the same Gemini format, so the body passes through
+ * apart from the fields below and the role of tool-result turns.
  * The caller handles URL routing (streamGenerateContent vs generateContent).
  */
 function mapGeminiToGoogle(geminiBody, _modelName) {
@@ -25,6 +26,15 @@ function mapGeminiToGoogle(geminiBody, _modelName) {
     delete body.stream;
     delete body.sessionId;
     delete body.conversationId;
+    // The Gemini API takes tool results only in user turns. Antigravity's history
+    // can carry them in model turns, which the OpenAI and Anthropic translators
+    // already accept. Move turns that hold nothing but tool results to the user
+    // role; calls, signatures, IDs and mixed turns stay as they are.
+    if (body.contents) {
+        body.contents = body.contents.map((content) => content.role === 'model' && content.parts?.length && content.parts.every((part) => part.functionResponse)
+            ? { ...content, role: 'user' }
+            : content);
+    }
     return body;
 }
 // ─── Response Translation (Passthrough) ───────────────────────────────────
