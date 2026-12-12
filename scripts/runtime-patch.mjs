@@ -402,6 +402,17 @@ function patchLanguageServer(bytes, readVendorFile) {
   if (!fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) {
     edits.push({ start: fn.getStart(tree), text: 'async ' });
   }
+  // Route AICode for the local language server only, preserving explicit overrides and WSL.
+  const env = executor.body.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === 'env');
+  if (env?.initializer && ts.isObjectLiteralExpression(env.initializer)) {
+    edits.push({
+      start: env.parent.parent.end,
+      text: `\n        if (${LOCAL_URL} && !env.AICODE_ENDPOINT_URL) env.AICODE_ENDPOINT_URL = ${LOCAL_URL};`,
+    });
+  }
   edits.push({
     start: fn.body.getStart(tree) + 1,
     text:

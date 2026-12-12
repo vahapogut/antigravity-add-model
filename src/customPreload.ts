@@ -1673,7 +1673,7 @@ window.addEventListener('DOMContentLoaded', () => {
         element(
           'p',
           'agy-muted',
-          'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.',
+          'Show this model in the selected Orchestrator or Executor dropdowns for local conversations.',
         ),
       );
       advanced.append(advancedGrid);

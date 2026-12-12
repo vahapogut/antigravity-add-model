@@ -132,7 +132,11 @@ describe('vendor runtime adapter', () => {
     expect(result.args).not.toContain('--csrf_token');
     expect(result.args.join(' ')).not.toContain('fixture-csrf');
     expect(result.args.join(' ')).not.toContain('fixture-bridge-token');
-    expect(result.env).toEqual({ VENDOR_ENV: 'preserved', ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf' });
+    expect(result.env).toEqual({
+      VENDOR_ENV: 'preserved',
+      ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf',
+      AICODE_ENDPOINT_URL: 'http://localhost:61001',
+    });
     expect(result.stdin).toBe('fixture-bridge-token');
   });
 
@@ -150,6 +154,18 @@ describe('vendor runtime adapter', () => {
     );
     expect(result.args).not.toContain('--inference_api_server_url');
     expect(result.args).toContain('--exit_on_stdin_close');
+    expect(result.env?.AICODE_ENDPOINT_URL).toBeUndefined();
+  });
+
+  it('preserves an explicitly configured AICode endpoint', async () => {
+    const source = sharedLsServer.replace(
+      "{ VENDOR_ENV: 'preserved' }",
+      "{ VENDOR_ENV: 'preserved', AICODE_ENDPOINT_URL: 'https://custom-aicode.example' }",
+    );
+    const f = serverFixture(source, sharedLsDefaults);
+    const result = await f.exports.startLanguageServer(60123, 'csrf');
+
+    expect(result.env?.AICODE_ENDPOINT_URL).toBe('https://custom-aicode.example');
   });
 
   // 2.32 and 2.33 pass the CSRF token through baseLsArgs as two plain entries (#56, #57).

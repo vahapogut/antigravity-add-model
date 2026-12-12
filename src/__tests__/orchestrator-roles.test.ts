@@ -6,7 +6,7 @@ import * as zlib from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { mergeOrchestratorModelRoles } from '../proxy/modelCatalog';
+import { mergeAICodeOrchestratorModelRoles, mergeOrchestratorModelRoles } from '../proxy/modelCatalog';
 import * as modelCatalog from '../proxy/modelCatalog';
 import * as modelUtils from '../proxy/modelUtils';
 import * as modelIdentity from '../modelIdentity';
@@ -174,6 +174,44 @@ function post(url: string, body = '{}') {
   });
 }
 
+it('uses the AICode endpoint for fetchConfig and merges roles from the saved model settings', async () => {
+  const upstream = await serve((_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        experimentConfig: {
+          experimentFlags: [
+            {
+              name: 'orchestrator-model-roles',
+              stringValue: JSON.stringify({ orchestrators: ['gemini-4-neon'], executors: ['gemini-4-hydrogen'] }),
+            },
+          ],
+        },
+      }),
+    );
+  });
+  const proxy = await proxyFixture(upstream, [
+    {
+      name: 'models/test-role',
+      displayName: 'Test role',
+      externalModelName: 'test-role',
+      provider: 'custom',
+      apiFormat: 'openai',
+      apiUrl: 'https://example.com/v1',
+      nativeRoles: ['executor'],
+    },
+  ]);
+
+  const response = await fetch(`${proxy.url}/v1alpha:fetchConfig`);
+  expect(response.status).toBe(200);
+  expect(proxy.forwarded[0].target).toBe('https://aicode.googleapis.com/v1alpha:fetchConfig');
+  const { experimentConfig } = await response.json();
+  expect(JSON.parse(experimentConfig.experimentFlags[0].stringValue)).toEqual({
+    orchestrators: ['gemini-4-neon'],
+    executors: ['gemini-4-hydrogen', 'custom-test-role'],
+  });
+});
+
 describe('mergeOrchestratorModelRoles', () => {
   const sampleResponse = () => ({
     experimentIds: ['101', '202'],
@@ -239,6 +277,29 @@ describe('mergeOrchestratorModelRoles', () => {
       orchestrators: ['gemini-4-neon', 'custom-a'],
       executors: ['gemini-4-hydrogen', 'custom-b'],
     });
+  });
+
+  it('merges AICode roles without changing other experiment flags or config fields', () => {
+    const { flags, experimentIds } = sampleResponse();
+    const upstream = { experimentConfig: { experimentFlags: flags, experimentIds }, licenses: [] };
+    const roles = { orchestrators: ['custom-planner'], executors: ['custom-worker'] };
+    const merged = mergeAICodeOrchestratorModelRoles(upstream, roles);
+    const config = (merged.payload as typeof upstream).experimentConfig;
+
+    expect(merged.changed).toBe(true);
+    expect(config.experimentIds).toBe(experimentIds);
+    expect(config.experimentFlags[0]).toBe(flags[0]);
+    expect(config.experimentFlags[2]).toBe(flags[2]);
+    expect(JSON.parse(config.experimentFlags[1].stringValue!)).toEqual({
+      orchestrators: ['gemini-4-neon', 'claude-opus-5-5', 'custom-planner'],
+      executors: ['gemini-4-hydrogen', 'custom-worker'],
+    });
+    expect(mergeAICodeOrchestratorModelRoles(merged.payload, roles)).toEqual({
+      changed: false,
+      payload: merged.payload,
+    });
+    const missing = { experimentConfig: { experimentFlags: [flags[0]] } };
+    expect(mergeAICodeOrchestratorModelRoles(missing, roles)).toEqual({ changed: false, payload: missing });
   });
 
   it('adds no duplicates and never reorders or removes existing entries', () => {

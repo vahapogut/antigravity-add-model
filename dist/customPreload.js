@@ -1275,7 +1275,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     : initialHasExec
                         ? 'executor'
                         : '');
-            advancedGrid.append(element('p', 'agy-muted', 'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.'));
+            advancedGrid.append(element('p', 'agy-muted', 'Show this model in the selected Orchestrator or Executor dropdowns for local conversations.'));
             advanced.append(advancedGrid);
             const fallbacks = field(advanced, 'Fallback model configuration names (comma separated)', 'agy-fallback-models', Array.isArray(existing?.fallbackModels) ? existing.fallbackModels.join(', ') : '');
             const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);

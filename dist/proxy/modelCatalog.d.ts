@@ -44,6 +44,11 @@ export interface OrchestratorRoleIds {
     orchestrators: string[];
     executors: string[];
 }
+/** AICode's fetchConfig wraps the same flags in an experiment config. */
+export declare function mergeAICodeOrchestratorModelRoles(upstream: unknown, roles: OrchestratorRoleIds): {
+    changed: boolean;
+    payload: unknown;
+};
 /**
  * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
  * Cloud Code `ListExperimentsResponse` without touching any other flag or order.

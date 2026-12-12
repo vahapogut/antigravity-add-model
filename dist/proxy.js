@@ -530,13 +530,17 @@ function optedInOrchestratorRoleIds() {
     }
     return { orchestrators, executors };
 }
-/** Forward `/v1internal:listExperiments` and append opted-in catalog IDs to `orchestrator-model-roles` only. */
-function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
+const AICODE_ORIGIN = 'https://aicode.googleapis.com';
+/** Append opted-in catalog IDs to the existing `orchestrator-model-roles` flag only. */
+function forwardExperiments(req, res, body, targetUrl, roleIds, mergeRoles = modelCatalog_1.mergeOrchestratorModelRoles) {
     const parsedUrl = new URL(req.url, targetUrl);
     const fwdHeaders = forwardingHeaders(req.headers);
     fwdHeaders['host'] = parsedUrl.host;
     fwdHeaders['content-length'] = String(body.length);
-    delete fwdHeaders['accept-encoding'];
+    if (targetUrl === AICODE_ORIGIN)
+        fwdHeaders['accept-encoding'] = 'identity';
+    else
+        delete fwdHeaders['accept-encoding'];
     let responded = false;
     const fail = (status, message) => {
         if (responded || stoppingProxy || res.destroyed || res.writableEnded || res.socket?.destroyed)
@@ -582,10 +586,11 @@ function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
             if (googleRes.statusCode && googleRes.statusCode >= 200 && googleRes.statusCode < 300 && uncompressed) {
                 try {
                     const parsed = JSON.parse(rawBody.toString('utf8'));
-                    const merged = (0, modelCatalog_1.mergeOrchestratorModelRoles)(parsed, roleIds);
+                    const merged = mergeRoles(parsed, roleIds);
                     if (merged.changed) {
                         outBody = Buffer.from(JSON.stringify(merged.payload), 'utf8');
                         delete resHeaders['content-encoding'];
+                        delete resHeaders.etag;
                         resHeaders['content-length'] = String(outBody.length);
                     }
                 }
@@ -602,6 +607,10 @@ function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
         googleReq.destroy();
     });
     googleReq.on('error', (error) => fail(502, error.message));
+    res.once('close', () => {
+        if (!res.writableEnded)
+            googleReq.destroy();
+    });
     trackUpstream(googleReq);
     if (body.length > 0)
         googleReq.write(body);
@@ -634,11 +643,12 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent) {
     })
         .finally(() => res.off('close', cancel));
 }
-function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
-    const isCloudCodeUrl = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
-    const targetUrl = isCloudCodeUrl
-        ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
-        : 'https://generativelanguage.googleapis.com';
+function forwardToGoogle(req, res, reqBody, nativeSubagent, upstreamOrigin) {
+    const isCloudCodeUrl = upstreamOrigin !== AICODE_ORIGIN && (req.url.includes('v1internal') || req.url.includes('daily-cloudcode'));
+    const targetUrl = upstreamOrigin ||
+        (isCloudCodeUrl
+            ? cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
+            : 'https://generativelanguage.googleapis.com');
     const parsedUrl = new URL(req.url, targetUrl);
     const headers = forwardingHeaders(req.headers);
     headers['host'] = parsedUrl.host;
@@ -702,7 +712,7 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
                     trackUpstream,
                     isStopping: () => !!stoppingProxy,
                     log: electron_log_1.default,
-                }, nativeSubagent, cloudCodeOrigin || targetUrl)
+                }, nativeSubagent, targetUrl)
                     .then((handled) => {
                     if (handled || stoppingProxy || res.destroyed || res.writableEnded)
                         return;
@@ -1225,6 +1235,20 @@ function handleRequest(req, res) {
         if (bodyRejected || rejectDuringShutdown(res))
             return;
         const fullBody = Buffer.concat(bodyChunks);
+        // AICode accounts fetch their final role lists here, independently of Cloud Code.
+        if (/^\/(?:v1alpha|v1beta|v1main)[:/]/.test(requestUrl.pathname) &&
+            !/^\/v1beta\/models(?:\/|$)/.test(requestUrl.pathname)) {
+            if (req.method === 'GET' && requestUrl.pathname === '/v1alpha:fetchConfig') {
+                const roleIds = optedInOrchestratorRoleIds();
+                if (roleIds.orchestrators.length || roleIds.executors.length) {
+                    electron_log_1.default.info('[Proxy] Intercepting AICode fetchConfig for opted-in Orchestrator/Executor roles');
+                    forwardExperiments(req, res, fullBody, AICODE_ORIGIN, roleIds, modelCatalog_1.mergeAICodeOrchestratorModelRoles);
+                    return;
+                }
+            }
+            forwardToGoogle(req, res, fullBody, undefined, AICODE_ORIGIN);
+            return;
+        }
         const bodyStr = fullBody.toString('utf-8');
         electron_log_1.default.info(`[Proxy] Request: ${req.method} ${req.url}`);
         // 0. Intercept GetAvailableModels (redirected from Electron webRequest)
@@ -1270,7 +1294,7 @@ function handleRequest(req, res) {
                 electron_log_1.default.info('[Proxy] Intercepting listExperiments request for opted-in Orchestrator/Executor roles');
                 const routing = cloudCodeRouting;
                 if (!routing) {
-                    forwardCloudCodeExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
+                    forwardExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
                     return;
                 }
                 const controller = new AbortController();
@@ -1282,7 +1306,7 @@ function handleRequest(req, res) {
                     .then((origin) => {
                     res.off('close', cancel);
                     if (!res.destroyed && !res.writableEnded) {
-                        forwardCloudCodeExperiments(req, res, fullBody, origin, roleIds);
+                        forwardExperiments(req, res, fullBody, origin, roleIds);
                     }
                 });
                 return;
