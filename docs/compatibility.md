@@ -88,6 +88,16 @@ launch a real language-server process. Automated ASAR fixtures cover this layout
 alongside the older inline-endpoint layout. Live WSL behavior, other operating
 systems and other application versions were not tested in this verification.
 
+Standalone 2.40 adds a second conditional spread in `baseLsArgs`: an optional
+`--http_server_port` flag guarded by `opts.httpServerPort !== undefined`, with
+the value wrapped in `String(...)`, before the CSRF spread. The installer
+recognizes that exact shape alongside the CSRF spread and still refuses any
+other spread. This was verified on a real Windows standalone 2.40.0
+installation on 2026-12-11: preflight and deployment passed, the recognized
+language-server endpoint patch was applied, a local OpenAI-compatible model
+appeared in the native picker, answered in chat, and completed a small agent
+file task. The shared defaults module itself remains byte-for-byte intact.
+
 ## Black screen after an update
 
 [Issue #1](https://github.com/vahapogut/antigravity-add-model/issues/1) reports

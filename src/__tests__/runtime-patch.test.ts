@@ -6,6 +6,7 @@ import {
   legacySharedLsServer,
   sharedLsDefaults,
   sharedLsServer,
+  standalone240LsDefaults,
 } from './fixtures/shared-ls-runtime';
 
 const vendorMain = `
@@ -188,6 +189,23 @@ describe('vendor runtime adapter', () => {
   ])('rejects the 2.32/2.33 layout with %s', (_name, defaults) => {
     expect(() =>
       fixture({ 'dist/languageServer.js': legacySharedLsServer, 'dist/lsDefaults.js': defaults }).plan(),
+    ).toThrow(/UNSUPPORTED_RUNTIME/);
+  });
+
+  // Standalone 2.40 adds an optional --http_server_port spread in baseLsArgs.
+  it('accepts the standalone 2.40 shared-defaults layout', () => {
+    const f = fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': standalone240LsDefaults });
+    const plan = f.plan();
+    expect([...plan.keys()]).toEqual(['dist/main.js', 'dist/languageServer.js', 'dist/preload.js']);
+  });
+
+  it.each([
+    ['an HTTP port flag that is really an endpoint', standalone240LsDefaults.replace("'--http_server_port'", "'--api_server_url'")],
+    ['an unwrapped HTTP port value', standalone240LsDefaults.replace('String(opts.httpServerPort)', 'opts.httpServerPort')],
+    ['a renamed HTTP port option', standalone240LsDefaults.replaceAll('opts.httpServerPort', 'opts.otherPort')],
+  ])('rejects the standalone 2.40 layout with %s', (_name, defaults) => {
+    expect(() =>
+      fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults }).plan(),
     ).toThrow(/UNSUPPORTED_RUNTIME/);
   });
 

@@ -219,32 +219,50 @@ function validateSharedLsArgs(readVendorFile, serverTree, spread) {
     unsupported(defaultsFile, 'baseLsArgs must return a literal args array');
   const elements = helper.body.statements[0].expression.elements;
   const opts = helper.parameters[0].name.text;
-  // The only spread in the inspected helper is its optional legacy CSRF flag.
+  // Recognized spreads are the optional legacy CSRF flag and, since
+  // standalone 2.40, the optional plain-HTTP server port.
   for (const element of elements.filter(ts.isSpreadElement)) {
     const value = element.expression;
     const conditional = ts.isParenthesizedExpression(value) && value.expression;
-    const property = (node) =>
+    const property = (node, name) =>
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === opts &&
-      node.name.text === 'csrfToken';
-    if (
-      !conditional ||
-      !ts.isConditionalExpression(conditional) ||
-      !ts.isBinaryExpression(conditional.condition) ||
-      !property(conditional.condition.left) ||
-      conditional.condition.operatorToken.kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken ||
-      !ts.isIdentifier(conditional.condition.right) ||
-      conditional.condition.right.text !== 'undefined' ||
-      !ts.isArrayLiteralExpression(conditional.whenTrue) ||
-      conditional.whenTrue.elements.length !== 2 ||
-      !ts.isStringLiteral(conditional.whenTrue.elements[0]) ||
-      conditional.whenTrue.elements[0].text !== '--csrf_token' ||
-      !property(conditional.whenTrue.elements[1]) ||
-      !ts.isArrayLiteralExpression(conditional.whenFalse) ||
-      conditional.whenFalse.elements.length
-    )
-      unsupported(defaultsFile, 'unrecognized spread in baseLsArgs');
+      node.name.text === name;
+    const variants = [
+      { option: 'csrfToken', flag: '--csrf_token', wrapped: false },
+      { option: 'httpServerPort', flag: '--http_server_port', wrapped: true },
+    ];
+    const recognized = variants.some(({ option, flag, wrapped }) => {
+      if (!conditional || !ts.isConditionalExpression(conditional)) return false;
+      const entry = ts.isArrayLiteralExpression(conditional.whenTrue)
+        ? conditional.whenTrue.elements[1]
+        : undefined;
+      const entryOk =
+        entry &&
+        (wrapped
+          ? ts.isCallExpression(entry) &&
+            ts.isIdentifier(entry.expression) &&
+            entry.expression.text === 'String' &&
+            entry.arguments.length === 1 &&
+            property(entry.arguments[0], option)
+          : property(entry, option));
+      return (
+        ts.isBinaryExpression(conditional.condition) &&
+        property(conditional.condition.left, option) &&
+        conditional.condition.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+        ts.isIdentifier(conditional.condition.right) &&
+        conditional.condition.right.text === 'undefined' &&
+        ts.isArrayLiteralExpression(conditional.whenTrue) &&
+        conditional.whenTrue.elements.length === 2 &&
+        ts.isStringLiteral(conditional.whenTrue.elements[0]) &&
+        conditional.whenTrue.elements[0].text === flag &&
+        entryOk &&
+        ts.isArrayLiteralExpression(conditional.whenFalse) &&
+        !conditional.whenFalse.elements.length
+      );
+    });
+    if (!recognized) unsupported(defaultsFile, 'unrecognized spread in baseLsArgs');
   }
   for (const [flag, constant] of [
     ['--api_server_url', 'LS_API_SERVER_URL'],
