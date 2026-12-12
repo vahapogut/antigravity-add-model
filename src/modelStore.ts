@@ -90,7 +90,8 @@ export function normalizeModelConfig(payload: unknown): ModelEntry[] {
 
 export function readModelConfig(filename: string): ModelEntry[] {
   try {
-    return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8')));
+    // Windows PowerShell 5.1 saves UTF-8 with a byte order mark, which JSON.parse rejects.
+    return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
