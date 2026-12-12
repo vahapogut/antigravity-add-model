@@ -316,10 +316,19 @@ window.addEventListener('DOMContentLoaded', () => {
       .agy-muted{color:#a1a1aa;font-size:11.5px;overflow-wrap:anywhere}.agy-group{margin-top:14px}
       .agy-group-heading{justify-content:space-between;margin-bottom:6px;padding:0 2px}
       .agy-group-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.012);overflow:hidden}
-      .agy-row{justify-content:space-between;padding:10px 14px;border-top:1px solid rgba(255,255,255,.06);background:transparent;transition:background .12s ease}
+      .agy-row{justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:14px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);background:transparent;transition:background .12s ease}
       .agy-row:first-child{border-top:none}
       .agy-row:hover{background:rgba(255,255,255,.025)}
-      .agy-row-info{flex:1;min-width:150px;overflow-wrap:anywhere}.agy-row[data-enabled="false"] .agy-row-info{opacity:.52}
+      .agy-row-info{flex:1;min-width:0;overflow-wrap:anywhere}.agy-row[data-enabled="false"] .agy-row-info{opacity:.52}
+      .agy-row-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;line-height:1.35}
+      .agy-row-head strong{font-size:13.5px;font-weight:600;color:#fafafa;display:inline-flex;align-items:center;gap:6px}
+      .agy-row-model-id{color:#a1a1aa;font-size:12px;font-weight:400}
+      .agy-row-usage{display:inline-flex;align-items:center;gap:8px;flex:none;padding-top:2px;cursor:help}
+      .agy-row-usage-pct{font-size:13px;font-weight:600;color:#fafafa;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .agy-row-usage-pct[data-muted="true"]{color:#a1a1aa;font-weight:500;font-size:12px}
+      .agy-row-usage-ring{width:26px;height:26px;flex:none;display:block}
+      .agy-row .agy-actions{margin:8px 0 0;gap:6px}
+      .agy-row .agy-btn{font-weight:600;padding:0 11px}
       #agy-custom-models-section .agy-btn,#agy-modal-overlay .agy-btn{appearance:none;font:inherit;font-size:11px;font-weight:500;line-height:1;height:26px;padding:0 10px;color:#e4e4e7;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:9999px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,border-color .15s ease}
       #agy-custom-models-section .agy-primary,#agy-modal-overlay .agy-primary{height:28px;padding:0 14px;font-size:12px;background:#2563eb;color:#ffffff;border-color:#2563eb;font-weight:600}
       #agy-custom-models-section .agy-btn:hover,#agy-modal-overlay .agy-btn:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22)}
@@ -1487,7 +1496,25 @@ function getProviderIcon(provider: string): HTMLElement {
     if (!target) return;
     const version = ++renderVersion;
     try {
-      const models = await storageAPI.getCustomModels();
+      const [models, diag] = await Promise.all([
+        storageAPI.getCustomModels(),
+        ipcRenderer.invoke('storage:get-diagnostics').catch(() => null) as Promise<{
+          providerLimits?: Record<
+            string,
+            {
+              rateLimited?: boolean;
+              limitRequests?: number;
+              remainingRequests?: number;
+              limitTokens?: number;
+              remainingTokens?: number;
+              resetAt?: number;
+              requestsUsed?: number;
+              rateLimitHits?: number;
+            }
+          >;
+        } | null>,
+      ]);
+      const providerLimits = diag?.providerLimits || {};
       if (version !== renderVersion || !target.isConnected) return;
       const restoreScroll = captureScrollPosition(target);
       modelList = models;
@@ -1585,38 +1612,38 @@ function getProviderIcon(provider: string): HTMLElement {
           row.dataset.modelName = model.name;
           row.dataset.enabled = String(model.enabled !== false);
           const info = element('div', 'agy-row-info');
-            const modelTitle = element('strong', '', ' ' + (model.displayName || model.name));
-            modelTitle.prepend(getModelIcon(model));
-            const generationDot = createGenerationDot(model);
-            const rowBadge = createSpecialtyBadge(model.specialty);
-            modelTitle.append(...[generationDot, generationFailed(model) ? createFuelIcon('offline') : null, rowBadge].filter(Boolean) as Node[]);
-            connectionDots.set(model.name, generationDot);
-            info.append(
-              modelTitle,
-              element('div', 'agy-muted', model.externalModelName),
-            );
-            const limitMeta = element('div', 'agy-limit-meta');
-            const ctxTokens = typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined;
-            const outTokens = typeof model.maxOutputTokens === 'number' && model.maxOutputTokens > 0 ? model.maxOutputTokens : undefined;
-            if (ctxTokens) {
-              const ctxText = ctxTokens >= 1_000_000 ? `${Math.round(ctxTokens / 1_000_000)}M ctx` : `${Math.round(ctxTokens / 1024)}K ctx`;
-              limitMeta.append(element('span', 'agy-limit-chip', ctxText));
-            }
-            if (outTokens) {
-              const outText = outTokens >= 1024 ? `${Math.round(outTokens / 1024)}K salida` : `${outTokens} salida`;
-              limitMeta.append(element('span', 'agy-limit-chip', outText));
-            }
-            if (model.supportsVision) limitMeta.append(element('span', 'agy-limit-chip', 'Visión'));
-            if (model.supportsThinking) limitMeta.append(element('span', 'agy-limit-chip', 'Razonamiento'));
-            const isLocal = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite'].includes(model.provider);
-            const usageBadge =
-              model.provider === 'google-cloudcode'
-                ? 'Cuota Google Pool'
-                : isLocal
-                  ? 'Local (GPU/RAM)'
-                  : 'Límite del proveedor';
-            limitMeta.append(element('span', 'agy-limit-chip', usageBadge));
-            info.append(limitMeta);
+          const headLine = element('div', 'agy-row-head');
+          const modelTitle = element('strong', '', model.displayName || model.name);
+          modelTitle.prepend(getModelIcon(model));
+          const generationDot = createGenerationDot(model);
+          modelTitle.append(...[generationDot, generationFailed(model) ? createFuelIcon('offline') : null].filter(Boolean) as Node[]);
+          connectionDots.set(model.name, generationDot);
+          headLine.append(modelTitle);
+          if (model.externalModelName) {
+            headLine.append(element('span', 'agy-row-model-id', model.externalModelName));
+          }
+          info.append(headLine);
+
+          const limitMeta = element('div', 'agy-limit-meta');
+          const rowBadge = createSpecialtyBadge(model.specialty);
+          if (rowBadge) {
+            rowBadge.style.marginLeft = '0';
+            limitMeta.append(rowBadge);
+          }
+          if (model.supportsThinking) limitMeta.append(element('span', 'agy-limit-chip', tr('Razonamiento', 'Reasoning')));
+          if (model.supportsVision) limitMeta.append(element('span', 'agy-limit-chip', tr('Visión', 'Vision')));
+          const ctxTokens = typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined;
+          const outTokens = typeof model.maxOutputTokens === 'number' && model.maxOutputTokens > 0 ? model.maxOutputTokens : undefined;
+          if (ctxTokens) {
+            const ctxText = ctxTokens >= 1_000_000 ? `${Math.round(ctxTokens / 1_000_000)}M ctx` : `${Math.round(ctxTokens / 1024)}K ctx`;
+            limitMeta.append(element('span', 'agy-limit-chip', ctxText));
+          }
+          if (outTokens) {
+            const outText = outTokens >= 1024 ? `${Math.round(outTokens / 1024)}K ${tr('salida', 'out')}` : `${outTokens} ${tr('salida', 'out')}`;
+            limitMeta.append(element('span', 'agy-limit-chip', outText));
+          }
+          if (limitMeta.childElementCount > 0) info.append(limitMeta);
+
           if (model.nativePickerAvailable === false) info.append(element('div', 'agy-muted',
             typeof model.nativePickerError === 'string' ? model.nativePickerError :
               'Not currently available in the native model picker. Direct API access remains available.'));
@@ -1624,14 +1651,6 @@ function getProviderIcon(provider: string): HTMLElement {
           info.append(rowStatus);
           const actions = element('div', 'agy-actions');
           actions.append(
-            button(
-              model.enabled === false ? tr('Habilitar', 'Enable') : tr('Deshabilitar', 'Disable'),
-              async () => {
-                requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: model.enabled === false }));
-                await modelsChanged();
-              },
-              rowStatus,
-            ),
             button(
               tr('Probar', 'Test generation'),
               () =>
@@ -1675,9 +1694,66 @@ function getProviderIcon(provider: string): HTMLElement {
                     rowStatus,
                   ),
                 ]),
+            button(
+              model.enabled === false ? tr('Habilitar', 'Enable') : tr('Deshabilitar', 'Disable'),
+              async () => {
+                requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: model.enabled === false }));
+                await modelsChanged();
+              },
+              rowStatus,
+            ),
             button(tr('Eliminar', 'Delete'), () => openDeleteModelModal(model), rowStatus),
           );
-          row.append(info, actions);
+          info.append(actions);
+
+          // Indicador derecho de límite de uso real reportado por el proveedor (mismo estilo que Modelos Gemini).
+          const isLocal = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'localai', 'tabby', 'textgen', 'litellm', 'aphrodite'].includes(model.provider);
+          const snap = providerLimits[(model.provider || '').toLowerCase()];
+          const usageWrap = element('div', 'agy-row-usage');
+          let pctValue: number | null = null;
+          let pctLabel = '—';
+          let tone: 'ok' | 'warn' | 'critical' | 'muted' = 'muted';
+          let usageTitle = tr('Límite del proveedor · sin medición en esta sesión aún', 'Provider limit · no measurement in this session yet');
+
+          if (isLocal) {
+            pctValue = 100;
+            pctLabel = 'Local';
+            tone = 'ok';
+            usageTitle = snap?.requestsUsed
+              ? tr(`Ejecución local (GPU/RAM) · ${snap.requestsUsed} solicitudes en esta sesión`, `Local runtime · ${snap.requestsUsed} requests this session`)
+              : tr('Ejecución local (GPU/RAM) · sin límite de cuota remoto', 'Local runtime (GPU/RAM) · no remote quota limit');
+          } else if (snap?.rateLimited) {
+            pctValue = 0;
+            pctLabel = '0%';
+            tone = 'critical';
+            usageTitle = formatResetEta(snap.resetAt) || tr('Límite alcanzado (HTTP 429)', 'Rate limit reached (HTTP 429)');
+          } else if (snap?.limitRequests && snap.remainingRequests !== undefined) {
+            pctValue = Math.round((snap.remainingRequests / snap.limitRequests) * 100);
+            pctLabel = `${pctValue}%`;
+            tone = pctValue <= 5 ? 'critical' : pctValue <= 20 ? 'warn' : 'ok';
+            usageTitle =
+              formatResetEta(snap.resetAt) ||
+              `${snap.remainingRequests}/${snap.limitRequests} ${tr('solicitudes restantes', 'requests remaining')}`;
+          } else if (snap?.limitTokens && snap.remainingTokens !== undefined) {
+            pctValue = Math.round((snap.remainingTokens / snap.limitTokens) * 100);
+            pctLabel = `${pctValue}%`;
+            tone = pctValue <= 5 ? 'critical' : pctValue <= 20 ? 'warn' : 'ok';
+            usageTitle = formatResetEta(snap.resetAt) || tr('Límite de tokens reportado por el proveedor', 'Token limit reported by provider');
+          } else if (snap?.requestsUsed) {
+            usageTitle = tr(
+              `${snap.requestsUsed} solicitudes en esta sesión · el proveedor no envió cabeceras de cuota`,
+              `${snap.requestsUsed} requests this session · provider did not send quota headers`,
+            );
+          }
+
+          usageWrap.title = usageTitle;
+          const pctSpan = element('span', 'agy-row-usage-pct', pctLabel);
+          if (pctValue === null || isLocal) pctSpan.dataset.muted = 'true';
+          const ring = createCompactUsageRing(pctValue, tone);
+          ring.setAttribute('class', 'agy-row-usage-ring');
+          usageWrap.append(pctSpan, ring);
+
+          row.append(info, usageWrap);
           groupCard.append(row);
         }
         content.append(group);
