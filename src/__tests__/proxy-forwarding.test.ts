@@ -59,6 +59,7 @@ async function fixture(
   fs.writeFileSync(path.join(directory, 'custom_models.json'), '{"models":[]}');
   // Only the transport destination changes: both sides use real HTTP parsers and sockets.
   const forwarded: { target: string; headers: http.OutgoingHttpHeaders }[] = [];
+  const idleTimeouts: number[] = [];
   const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn() };
   const dependencies: Record<string, unknown> = {
     http: {
@@ -72,7 +73,13 @@ async function fixture(
     https: {
       request: (target: URL, options: http.RequestOptions, callback: (response: http.IncomingMessage) => void) => {
         forwarded.push({ target: target.href, headers: { ...options.headers } });
-        return http.request(new URL(target.pathname + target.search, upstream), options, callback);
+        const request = http.request(new URL(target.pathname + target.search, upstream), options, callback);
+        const originalSetTimeout = request.setTimeout.bind(request);
+        request.setTimeout = (ms, listener) => {
+          idleTimeouts.push(ms);
+          return originalSetTimeout(ms, listener);
+        };
+        return request;
       },
     },
     fs,
@@ -130,12 +137,13 @@ async function fixture(
   return {
     url: `http://127.0.0.1:${await module.exports.startProxy({ dataDirectory: directory, ideCloudCodeRouting, shutdownGraceMs })}`,
     forwarded,
+    idleTimeouts,
     log,
     stop: module.exports.stopProxy,
   };
 }
 
-function post(url: string, body: string, chunked: boolean) {
+function post(url: string, body: string, chunked: boolean, timeoutMs = 3000) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
     const request = http.request(
       url,
@@ -159,7 +167,7 @@ function post(url: string, body: string, chunked: boolean) {
         );
       },
     );
-    request.setTimeout(3000, () => request.destroy(new Error('Forwarding fixture timed out')));
+    request.setTimeout(timeoutMs, () => request.destroy(new Error('Forwarding fixture timed out')));
     request.on('error', reject);
     if (chunked) {
       request.write(body.slice(0, 3));
@@ -167,6 +175,61 @@ function post(url: string, body: string, chunked: boolean) {
     } else request.end(body);
   });
 }
+
+describe('official generation idle timeout', () => {
+  it('propagates client cancellation to the official generation socket', async () => {
+    let closed!: () => void;
+    const upstreamClosed = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    const upstream = await serve((req, res) => {
+      req.socket.once('close', closed);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"pending":true}\n\n');
+    });
+    const proxy = await fixture(upstream);
+    await new Promise<void>((resolve, reject) => {
+      const request = http.request(proxy.url + '/v1internal:streamGenerateContent?alt=sse', { method: 'POST' });
+      request.on('error', reject);
+      request.on('response', (response) => {
+        response.on('error', () => {});
+        response.once('data', () => {
+          request.destroy();
+          resolve();
+        });
+      });
+      request.end('{}');
+    });
+    await upstreamClosed;
+    expect(proxy.idleTimeouts).toEqual([600_000]);
+  }, 5000);
+
+  it.each([
+    ['/v1internal:streamGenerateContent?alt=sse', 600_000],
+    ['/v1internal:generateContent', 600_000],
+    ['/v1beta/models/gemini:generateContent', 600_000],
+    ['/v1internal:loadCodeAssist', 60_000],
+  ])('uses the appropriate inactivity limit for %s', async (endpoint, timeout) => {
+    const upstream = await serve((_req, res) => res.end('{}'));
+    const proxy = await fixture(upstream);
+    expect((await post(proxy.url + endpoint, '{}', false)).status).toBe(200);
+    expect(proxy.idleTimeouts).toEqual([timeout]);
+  });
+
+  it('allows an official response to start after more than 60 seconds of silence', async () => {
+    const upstream = await serve((_req, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: {"done":true}\n\n');
+      }, 65_000);
+    });
+    const proxy = await fixture(upstream);
+    const result = await post(proxy.url + '/v1internal:streamGenerateContent?alt=sse', '{}', false, 75_000);
+    expect(result.status).toBe(200);
+    expect(result.body.toString()).toContain('"done":true');
+    expect(proxy.log.error).not.toHaveBeenCalled();
+  }, 80_000);
+});
 
 describe('OpenAI tool reasoning through the desktop HTTP proxy', () => {
   it.each([
