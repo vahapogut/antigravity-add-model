@@ -80,7 +80,8 @@ function upstreamPlaceholders(upstream) {
 }
 function loadState(filename) {
     try {
-        const raw = JSON.parse(fs.readFileSync(filename, 'utf8'));
+        // Allow a UTF-8 byte order mark, as written by Windows PowerShell 5.1.
+        const raw = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
         if (raw?.version !== 1 ||
             !raw.assignments ||
             typeof raw.assignments !== 'object' ||

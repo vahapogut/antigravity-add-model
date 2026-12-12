@@ -122,7 +122,8 @@ function normalizeModelConfig(payload) {
 }
 function readModelConfig(filename) {
     try {
-        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8')));
+        // Windows PowerShell 5.1 saves UTF-8 with a byte order mark, which JSON.parse rejects.
+        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')));
     }
     catch (error) {
         if (error.code === 'ENOENT')

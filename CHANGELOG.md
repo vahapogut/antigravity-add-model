@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Model files saved with a byte order mark
+
+- `custom_models.json` and `custom_model_identities.json` saved with a UTF-8 byte order mark, as Windows PowerShell 5.1 writes them, failed to load with `SyntaxError: Unexpected token`. Both files now load with or without the mark. The fix comes from #119.
+
 ### Unreleased — Standalone 2.40 language-server defaults
 
 - Standalone Antigravity 2.40.0 failed preflight with `UNSUPPORTED_RUNTIME: dist/lsDefaults.js: unrecognized spread in baseLsArgs`, because `baseLsArgs` gained an optional `--http_server_port` flag before the CSRF flag. The installer now accepts exactly that spread next to the CSRF one and still refuses any other spread, so nothing can override the endpoint arguments. The shared defaults module stays unchanged. The contributor ran preflight and deployment on an installed Windows 2.40.0 and used a local model in the picker for chat and a small agent task (#121).

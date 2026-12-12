@@ -125,6 +125,12 @@ afterEach(async () => {
 });
 
 describe('model storage and compatibility', () => {
+  it('reads a model file saved with a UTF-8 byte order mark', () => {
+    const { directory, manager } = setup();
+    fs.writeFileSync(path.join(directory, 'custom_models.json'), '\uFEFF' + JSON.stringify({ models: [entry] }));
+    expect(manager.store.read().map((model) => model.name)).toEqual([entry.name]);
+  });
+
   it('creates explicit effort variants without changing existing models or exposing secrets', () => {
     const { manager } = setup();
     manager.saveModel({ ...entry, displayName: 'Reasoner', supportsThinking: true });
