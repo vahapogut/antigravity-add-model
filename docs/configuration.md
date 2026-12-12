@@ -125,7 +125,7 @@ are supported in configuration but do not have a separate editor control.
 | `compactionThresholdPercent` | Optional integer `10`–`90` for the native IDE checkpoint threshold. Requires an explicit, accurate `contextWindow`; blank inherits IDE behavior. See [compaction threshold](#compaction-threshold). |
 | `thinkingBudget` | Nonnegative token budget for supported Google/Anthropic requests. For Anthropic, `0` disables thinking; otherwise use at least `1024` and less than the output limit. |
 | `maxOutputTokens`, `contextWindow` | Positive token limits. If both exist, output must be smaller than context. Limits cannot enlarge the upstream model's capacity. |
-| `timeout` | Per-attempt timeout in milliseconds; default `120000`. |
+| `timeout` | Per-attempt limit in milliseconds; default `120000`. A streamed answer must start within it; once output is streaming, only `idleTimeout` ends the stream. A non-streamed answer must arrive within it. |
 | `idleTimeout`, `retryBudgetMs` | JSON/import: idle timeout (default `30000`) and overall retry/fallback time budget. Without an override, the latter is at least `120000` or the configured timeout, whichever is larger. |
 | `maxRetries` | Integer `0`–`5`, default `3`. Time budgets can stop attempts earlier. |
 | `fallbackModels` | Ordered array of up to 20 saved internal names. The editor accepts a comma-separated list. |
