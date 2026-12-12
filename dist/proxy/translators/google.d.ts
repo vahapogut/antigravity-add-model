@@ -54,7 +54,8 @@ interface GeminiRequestBody {
     };
 }
 /**
- * Google AI Studio uses the same Gemini format — just pass through.
+ * Google AI Studio uses the same Gemini format, so the body passes through
+ * apart from the fields below and the role of tool-result turns.
  * The caller handles URL routing (streamGenerateContent vs generateContent).
  */
 export declare function mapGeminiToGoogle(geminiBody: GeminiRequestBody, _modelName: string): GeminiRequestBody;

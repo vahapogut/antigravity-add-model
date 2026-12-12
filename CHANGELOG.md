@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Tool results for Google-format models
+
+- A custom model that uses the Google format no longer gets tool results in model turns. Antigravity's history can carry them there, while the Gemini API takes them only in user turns, so a continuation after a tool call could be rejected. Turns that hold nothing but tool results are now sent with the user role; tool calls, their IDs and signatures, and mixed turns are unchanged. The fix and its test come from #103.
+
 ### Unreleased — Effort groups
 
 - Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups) (#106).
