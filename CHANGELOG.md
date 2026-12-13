@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Native Google generation idle timeout
+
+- Official Google model requests forwarded by the addon were closed after 60 seconds without socket activity, producing a local HTTP 504 with `Google API request timed out`. Generation requests now allow ten minutes of inactivity so a thinking model can start or continue a slow response. Metadata requests keep the one-minute limit, and client cancellation still closes the upstream connection.
+
 ### Unreleased — Model files saved with a byte order mark
 
 - `custom_models.json` and `custom_model_identities.json` saved with a UTF-8 byte order mark, as Windows PowerShell 5.1 writes them, failed to load with `SyntaxError: Unexpected token`. Both files now load with or without the mark. The fix comes from #119.

@@ -806,8 +806,11 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
         }
         failForwarding(502, 'Proxy forwarding failed: ' + err.message);
     });
-    proxyReq.setTimeout(60000, () => {
-        electron_log_1.default.error('[Proxy] Google proxy request timed out after 60s');
+    // Thinking models can remain silent for longer than a minute. This is a
+    // socket inactivity limit, not a deadline for the complete generation.
+    const idleTimeoutMs = isGeneration ? 600000 : 60000;
+    proxyReq.setTimeout(idleTimeoutMs, () => {
+        electron_log_1.default.error(`[Proxy] Google proxy request timed out after ${idleTimeoutMs / 1000}s of inactivity`);
         if (nativeResponse)
             nativeResponse.destroy(new Error('Google API request timed out'));
         else
