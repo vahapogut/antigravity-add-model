@@ -124,6 +124,13 @@ function getCustomModelsPath() {
 function loadAddonSettings() {
     return (0, addonSettings_1.readAddonSettings)(fs, path.join(path.dirname(getCustomModelsPath()), addonSettings_1.ADDON_SETTINGS_FILE), (message) => electron_log_1.default.warn(`[Proxy] ${message}`));
 }
+/** Attach the configured native tier map to a built-in parent's routing context. */
+function withTierMap(context) {
+    const tierMap = loadAddonSettings().subagentTierMap;
+    if (Object.keys(tierMap).length)
+        context.tierMap = tierMap;
+    return context;
+}
 let loggedNativePickerModels = '';
 /** Log the native picker IDs once per change, so users can find IDs for hiddenNativeModels. */
 function logNativePickerModels(upstream, customIds) {
@@ -1460,7 +1467,7 @@ function handleRequest(req, res) {
                     const forwarded = reqJson.request ? { ...reqJson, request: nativeBody } : { ...reqJson, ...nativeBody };
                     proxyToGoogle(req, res, Buffer.from(JSON.stringify(forwarded)), hasSubagentTool(actualGeminiBody)
                         ? {
-                            context: prepared.context,
+                            context: withTierMap(prepared.context),
                             resolve: (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name,
                         }
                         : undefined);
@@ -1510,7 +1517,7 @@ function handleRequest(req, res) {
                 }
                 proxyToGoogle(req, res, Buffer.from(JSON.stringify({ ...geminiBody, contents: prepared.body.contents, tools: prepared.body.tools })), hasSubagentTool(geminiBody)
                     ? {
-                        context: prepared.context,
+                        context: withTierMap(prepared.context),
                         resolve: (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name,
                     }
                     : undefined);

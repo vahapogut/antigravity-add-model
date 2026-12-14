@@ -348,6 +348,11 @@ including a custom model selected for that subagent. Explicit native tiers keep
 Antigravity's own tier selection. Unknown, ambiguous, or disabled custom model
 selections produce an error instead of silently choosing another model.
 
+Under a built-in parent, those native values can be mapped to custom models with
+`subagentTierMap` in [addon settings](#map-native-subagent-tiers-to-custom-models),
+so a child doesn't use Google quota when the parent forgets to name a custom
+model or a built-in command asks for `flash`.
+
 The proxy gives each custom-model spawn its own temporary routing marker. The
 child's first request can select its model before the parent receives the tool
 result, and parallel calls do not share a fallback tool-call ID. Markers are
@@ -626,6 +631,29 @@ name), ...`. Hiding removes an ID only from the picker groups. Its catalog
 entry and Orchestrator/Executor role flags stay, so an existing conversation
 or role that uses the model keeps working. Custom models are never hidden. Reopen
 the picker, or restart Antigravity if it cached the list, to see the change.
+
+### Map native subagent tiers to custom models
+
+`subagentTierMap` sends a built-in parent's native subagent tiers to saved custom
+models. Keys are `inherit` (also used when `Model` is omitted), `flash_lite`,
+`flash` and `pro`; values are exact saved model names:
+
+```json
+{
+  "subagentTierMap": {
+    "inherit": "models/local-medium",
+    "flash": "models/local-small",
+    "pro": "models/local-large"
+  }
+}
+```
+
+The map applies only while the parent runs on a built-in model. A custom parent
+keeps today's behavior: `inherit` follows the parent and explicit tiers stay
+native. Tiers without an entry stay native. A mapped child is routed like an
+explicit custom selection, including the output-limit cap for children of built-in
+parents, and the parent's history keeps the tier it asked for. A missing or
+disabled target is an error, as for an explicit selection.
 
 ## Credentials and data
 

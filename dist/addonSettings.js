@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ADDON_SETTINGS_FILE = void 0;
+exports.SUBAGENT_TIERS = exports.ADDON_SETTINGS_FILE = void 0;
 exports.defaultAddonSettings = defaultAddonSettings;
 exports.parseAddonSettings = parseAddonSettings;
 exports.readAddonSettings = readAddonSettings;
@@ -11,9 +11,10 @@ exports.readAddonSettings = readAddonSettings;
  * off when it is missing, so an absent or empty file changes nothing.
  */
 exports.ADDON_SETTINGS_FILE = 'addon_settings.json';
-const KNOWN_KEYS = new Set(['hiddenNativeModels']);
+exports.SUBAGENT_TIERS = ['inherit', 'flash_lite', 'flash', 'pro'];
+const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap']);
 function defaultAddonSettings() {
-    return { hiddenNativeModels: [] };
+    return { hiddenNativeModels: [], subagentTierMap: {} };
 }
 function modelIds(value) {
     if (!Array.isArray(value))
@@ -55,6 +56,24 @@ function parseAddonSettings(text, warn = () => { }) {
             settings.hiddenNativeModels = ids;
         else
             warn(`hiddenNativeModels in ${exports.ADDON_SETTINGS_FILE} must be an array of model IDs; ignoring it`);
+    }
+    if (record.subagentTierMap !== undefined) {
+        const value = record.subagentTierMap;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            for (const [tier, target] of Object.entries(value)) {
+                if (!exports.SUBAGENT_TIERS.includes(tier)) {
+                    warn(`Ignoring unknown tier "${tier}" in subagentTierMap; use ${exports.SUBAGENT_TIERS.join(', ')}`);
+                }
+                else if (typeof target === 'string' && target.trim() && target.length <= 256) {
+                    settings.subagentTierMap[tier] = target.trim();
+                }
+                else {
+                    warn(`subagentTierMap.${tier} must be the saved name of a custom model; ignoring it`);
+                }
+            }
+        }
+        else
+            warn(`subagentTierMap in ${exports.ADDON_SETTINGS_FILE} must be an object; ignoring it`);
     }
     return settings;
 }

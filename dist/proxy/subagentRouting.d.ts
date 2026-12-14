@@ -12,6 +12,11 @@ export interface SubagentRoutingContext {
     modelName?: string;
     /** The incoming HTTP request's matched custom model before subagent override. */
     httpModelName?: string;
+    /**
+     * Saved custom model names for native tiers (`inherit`, `flash_lite`, `flash`, `pro`).
+     * Applies only while the parent runs on a built-in model; custom parents keep inherit.
+     */
+    tierMap?: Readonly<Partial<Record<string, string>>>;
 }
 /**
  * Bridge the IDE's fixed subagent tiers at the common Gemini boundary. Provider

@@ -65,10 +65,12 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
 
 // Only the transparent Google transport destination is substituted. Generation uses
 // the actual proxy router, bridge, translators and runtime through localhost sockets.
-async function fixture(models: CustomModel[], fallback: string) {
+async function fixture(models: CustomModel[], fallback: string, addonSettingsValue?: unknown) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'agy-subagent-'));
   directories.push(directory);
   fs.writeFileSync(path.join(directory, 'custom_models.json'), JSON.stringify({ models }));
+  if (addonSettingsValue !== undefined)
+    fs.writeFileSync(path.join(directory, 'addon_settings.json'), JSON.stringify(addonSettingsValue));
   const dependencies: Record<string, unknown> = {
     http: {
       ...http,
@@ -953,6 +955,31 @@ describe('built-in parent to custom subagent through native Google HTTP forwardi
       expect(upstream.requests[0].wire).not.toContain('antigravity-subagent-route:');
     },
   );
+
+  it('routes a native flash child to the custom model mapped in addon_settings.json', async () => {
+    const builtin = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: 'flash', Prompt: 'Mapped tier task' }],
+    });
+    const upstream = await providerFixture(() => undefined);
+    const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url, {
+      subagentTierMap: { flash: 'models/child' },
+    });
+    const response = await nativeRequest(proxy, 'cloud-code', false, 'tier-parent');
+    expect(response.status).toBe(200);
+    const payload = JSON.parse(await response.text()) as Payload;
+    const [call] = ((payload.response || payload).candidates || [])
+      .flatMap((candidate) => candidate.content?.parts || [])
+      .flatMap((part) => (part.functionCall ? [part.functionCall] : []));
+    expect(call?.args.Subagents[0].Model).toBe('inherit');
+    expect(call.args.Subagents[0].Prompt).toContain('[antigravity-subagent-route:');
+    const result = await nativeRequest(proxy, 'cloud-code', false, 'tier-child', call.args.Subagents[0].Prompt);
+    expect(result.status).toBe(200);
+    expect(await result.text()).toContain('CHILD OK');
+    expect(upstream.requests).toHaveLength(1);
+    expect(upstream.requests[0].model).toBe('child');
+  });
 
   it('rewrites wrapped SSE split inside UTF-8, CRLF delimiters and multiline data fields', async () => {
     const payload = nativePayload('cloud-code', [{ Model: 'models/child', Prompt: 'Görev 🚀 中文' }]);
