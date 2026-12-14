@@ -600,6 +600,33 @@ A reply that contains only reasoning and no answer text still counts as a failur
 **Test connection** still checks the provider's catalog/authentication without
 requesting generation.
 
+## Addon settings
+
+Settings that apply to the whole addon, not to one model, live in an optional
+`addon_settings.json` beside `custom_models.json` (desktop:
+`~/.gemini/antigravity/addon_settings.json`). Every setting is off when the file
+or the key is missing. The proxy reads the file when it needs a setting, so a
+change applies to the next request without a restart. Invalid values and
+unknown keys are logged as warnings in `main.log` and ignored.
+
+### Hide native models in the picker
+
+`hiddenNativeModels` lists native model IDs to remove from the model picker, for
+example models that your plan cannot use:
+
+```json
+{
+  "hiddenNativeModels": ["NATIVE_MODEL_ID"]
+}
+```
+
+Use the exact IDs, not display names. Each time the native list changes, the
+proxy logs it in `main.log` as `[Proxy] Native picker models: id (Display
+name), ...`. Hiding removes an ID only from the picker groups. Its catalog
+entry and Orchestrator/Executor role flags stay, so an existing conversation
+or role that uses the model keeps working. Custom models are never hidden. Reopen
+the picker, or restart Antigravity if it cached the list, to see the change.
+
 ## Credentials and data
 
 Desktop API keys, custom-header values, saved gateway tokens, and Google

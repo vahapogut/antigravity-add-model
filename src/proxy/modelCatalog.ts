@@ -211,8 +211,33 @@ export function mergeOrchestratorModelRoles(
   };
 }
 
+/**
+ * Remove hidden native model IDs from the picker groups only. Their catalog entries
+ * and role flags stay, so routing and conversations that already use them keep
+ * working (#122). A group emptied by hiding is dropped; custom IDs are never hidden.
+ */
+function hideNativeModelIds(sorts: unknown[], hidden: ReadonlySet<string>, custom: ReadonlySet<string>): unknown[] {
+  return sorts.map((sort) => {
+    if (!sort || typeof sort !== 'object' || !Array.isArray((sort as Record<string, unknown>).groups)) return sort;
+    const original = sort as Record<string, unknown>;
+    const groups = (original.groups as unknown[]).flatMap((group) => {
+      if (!group || typeof group !== 'object') return [group];
+      const entry = group as Record<string, unknown>;
+      if (!Array.isArray(entry.modelIds)) return [group];
+      const ids = entry.modelIds.filter((id) => typeof id !== 'string' || custom.has(id) || !hidden.has(id));
+      if (ids.length === entry.modelIds.length) return [group];
+      return ids.length ? [{ ...entry, modelIds: ids }] : [];
+    });
+    return { ...original, groups };
+  });
+}
+
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown> {
+export function mergeCloudCodeCatalog(
+  upstream: unknown,
+  entries: CatalogEntry[],
+  hiddenNativeIds: readonly string[] = [],
+): Record<string, unknown> {
   const result: Record<string, unknown> =
     upstream && typeof upstream === 'object' && !Array.isArray(upstream)
       ? { ...(upstream as Record<string, unknown>) }
@@ -236,9 +261,11 @@ export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]
     }
   }
   if (!merged) result.models = Object.fromEntries(entries.map((entry) => [entry.slug, { ...entry.mapEntry }]));
+  const ids = [...new Set(entries.map((entry) => entry.slug))];
+  if (hiddenNativeIds.length && Array.isArray(result.agentModelSorts))
+    result.agentModelSorts = hideNativeModelIds(result.agentModelSorts, new Set(hiddenNativeIds), new Set(ids));
   if (!entries.length) return result;
 
-  const ids = [...new Set(entries.map((entry) => entry.slug))];
   const sorts = Array.isArray(result.agentModelSorts) ? result.agentModelSorts : [];
   let attached = false;
   result.agentModelSorts = sorts.map((sort) => {

@@ -20,6 +20,7 @@ import * as subagentRouting from '../proxy/subagentRouting';
 import * as subagentModels from '../proxy/subagentModels';
 import * as nativeSubagentResponse from '../proxy/nativeSubagentResponse';
 import { validateCustomModel } from '../schemaValidator';
+import * as addonSettings from '../addonSettings';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -100,6 +101,7 @@ async function fixture(models: CustomModel[], fallback: string) {
     './schemaValidator': { validateCustomModel },
     './cryptoStore': { decryptModels: (values: CustomModel[]) => values, removePlaintextBackup: () => false },
     './proxy/loopbackSecurity': loopbackSecurity,
+    './addonSettings': addonSettings,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),
