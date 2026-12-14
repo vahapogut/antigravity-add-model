@@ -5,9 +5,13 @@
  * off when it is missing, so an absent or empty file changes nothing.
  */
 export declare const ADDON_SETTINGS_FILE = "addon_settings.json";
+export declare const SUBAGENT_TIERS: readonly ["inherit", "flash_lite", "flash", "pro"];
+export type SubagentTier = (typeof SUBAGENT_TIERS)[number];
 export interface AddonSettings {
     /** Native model IDs removed from the picker groups (`agentModelSorts`). */
     hiddenNativeModels: string[];
+    /** Saved custom model names for native subagent tiers, used only under built-in parents. */
+    subagentTierMap: Partial<Record<SubagentTier, string>>;
 }
 interface SettingsReader {
     existsSync(path: string): boolean;

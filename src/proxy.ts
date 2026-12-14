@@ -155,7 +155,7 @@ import { runCustomModelRequest, getProxyMetrics, stopCustomRequests } from './pr
 import { readModelConfig, writeJsonAtomic } from './modelStore';
 import { ADDON_SETTINGS_FILE, readAddonSettings } from './addonSettings';
 import { getRequiredProxyPort, listenProxy } from './proxy/listen';
-import { subagentRouting, SubagentRoutingError } from './proxy/subagentRouting';
+import { subagentRouting, SubagentRoutingError, type SubagentRoutingContext } from './proxy/subagentRouting';
 import { resolveConfiguredSubagentModel } from './proxy/subagentModels';
 import {
   authenticatedGoogleFileUrl,
@@ -199,6 +199,13 @@ function loadAddonSettings() {
   return readAddonSettings(fs, path.join(path.dirname(getCustomModelsPath()), ADDON_SETTINGS_FILE), (message) =>
     log.warn(`[Proxy] ${message}`),
   );
+}
+
+/** Attach the configured native tier map to a built-in parent's routing context. */
+function withTierMap(context: SubagentRoutingContext): SubagentRoutingContext {
+  const tierMap = loadAddonSettings().subagentTierMap;
+  if (Object.keys(tierMap).length) context.tierMap = tierMap;
+  return context;
 }
 
 let loggedNativePickerModels = '';
@@ -1699,7 +1706,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
             Buffer.from(JSON.stringify(forwarded)),
             hasSubagentTool(actualGeminiBody)
               ? {
-                  context: prepared.context,
+                  context: withTierMap(prepared.context),
                   resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
                 }
               : undefined,
@@ -1769,7 +1776,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           Buffer.from(JSON.stringify({ ...geminiBody, contents: prepared.body.contents, tools: prepared.body.tools })),
           hasSubagentTool(geminiBody)
             ? {
-                context: prepared.context,
+                context: withTierMap(prepared.context),
                 resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
               }
             : undefined,

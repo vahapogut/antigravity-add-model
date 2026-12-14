@@ -6,9 +6,14 @@
  */
 export const ADDON_SETTINGS_FILE = 'addon_settings.json';
 
+export const SUBAGENT_TIERS = ['inherit', 'flash_lite', 'flash', 'pro'] as const;
+export type SubagentTier = (typeof SUBAGENT_TIERS)[number];
+
 export interface AddonSettings {
   /** Native model IDs removed from the picker groups (`agentModelSorts`). */
   hiddenNativeModels: string[];
+  /** Saved custom model names for native subagent tiers, used only under built-in parents. */
+  subagentTierMap: Partial<Record<SubagentTier, string>>;
 }
 
 interface SettingsReader {
@@ -16,10 +21,10 @@ interface SettingsReader {
   readFileSync(path: string, encoding: 'utf8'): string;
 }
 
-const KNOWN_KEYS = new Set(['hiddenNativeModels']);
+const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap']);
 
 export function defaultAddonSettings(): AddonSettings {
-  return { hiddenNativeModels: [] };
+  return { hiddenNativeModels: [], subagentTierMap: {} };
 }
 
 function modelIds(value: unknown): string[] | undefined {
@@ -56,6 +61,20 @@ export function parseAddonSettings(text: string, warn: (message: string) => void
     const ids = modelIds(record.hiddenNativeModels);
     if (ids) settings.hiddenNativeModels = ids;
     else warn(`hiddenNativeModels in ${ADDON_SETTINGS_FILE} must be an array of model IDs; ignoring it`);
+  }
+  if (record.subagentTierMap !== undefined) {
+    const value = record.subagentTierMap;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [tier, target] of Object.entries(value as Record<string, unknown>)) {
+        if (!(SUBAGENT_TIERS as readonly string[]).includes(tier)) {
+          warn(`Ignoring unknown tier "${tier}" in subagentTierMap; use ${SUBAGENT_TIERS.join(', ')}`);
+        } else if (typeof target === 'string' && target.trim() && target.length <= 256) {
+          settings.subagentTierMap[tier as SubagentTier] = target.trim();
+        } else {
+          warn(`subagentTierMap.${tier} must be the saved name of a custom model; ignoring it`);
+        }
+      }
+    } else warn(`subagentTierMap in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
   }
   return settings;
 }

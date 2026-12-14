@@ -543,14 +543,19 @@ class SubagentRoutingBridge {
                 throw new SubagentRoutingError('A subagent Model must be a built-in tier or an exact configured model name.', 400);
             const selector = typeof rawModel === 'string' ? rawModel.trim() : '';
             const inherited = (!selector || selector === 'inherit') && context.modelName;
-            if (!inherited && (!selector || TIERS.has(selector)))
+            // A built-in parent's native tier can be mapped to a custom model (#113). The
+            // mapped child takes the same marker path as an explicit custom selection.
+            const mapped = !context.modelName && (!selector || TIERS.has(selector)) ? context.tierMap?.[selector || 'inherit'] : undefined;
+            if (!inherited && !mapped && (!selector || TIERS.has(selector)))
                 return {};
             const rawPrompt = entry.Prompt ?? entry.prompt;
             if (typeof rawPrompt !== 'string')
                 throw new SubagentRoutingError('Custom-model subagents require a text Prompt for safe routing.', 400);
             return {
                 selector: rawModel,
-                modelName: inherited ? this.requireBoundModel(inherited, resolve) : this.requireModel(selector, resolve),
+                modelName: inherited
+                    ? this.requireBoundModel(inherited, resolve)
+                    : this.requireModel(mapped || selector, resolve),
                 inherited: Boolean(inherited),
             };
         });

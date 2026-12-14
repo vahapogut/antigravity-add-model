@@ -4,15 +4,15 @@ import { mergeCloudCodeCatalog } from '../proxy/modelCatalog';
 
 describe('addon settings file', () => {
   it('defaults to no hidden models', () => {
-    expect(defaultAddonSettings()).toEqual({ hiddenNativeModels: [] });
-    expect(parseAddonSettings('{}')).toEqual({ hiddenNativeModels: [] });
+    expect(defaultAddonSettings()).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
+    expect(parseAddonSettings('{}')).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
   });
 
   it('reads hidden model IDs with a byte order mark, models/ prefixes and duplicates', () => {
     const warn = vi.fn();
     expect(
       parseAddonSettings('﻿{"hiddenNativeModels":[" gemini-carbon ","models/gemini-neon","gemini-carbon"]}', warn),
-    ).toEqual({ hiddenNativeModels: ['gemini-carbon', 'gemini-neon'] });
+    ).toEqual({ hiddenNativeModels: ['gemini-carbon', 'gemini-neon'], subagentTierMap: {} });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -24,7 +24,7 @@ describe('addon settings file', () => {
     ['a non-string ID', '{"hiddenNativeModels":[1]}', 'must be an array of model IDs'],
   ])('reports %s and keeps the defaults', (_label, text, message) => {
     const warn = vi.fn();
-    expect(parseAddonSettings(text, warn)).toEqual({ hiddenNativeModels: [] });
+    expect(parseAddonSettings(text, warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
   });
 
@@ -32,14 +32,29 @@ describe('addon settings file', () => {
     const warn = vi.fn();
     expect(parseAddonSettings('{"hiddenNativeModel":["a"],"hiddenNativeModels":["b"]}', warn)).toEqual({
       hiddenNativeModels: ['b'],
+      subagentTierMap: {},
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"hiddenNativeModel"'));
+  });
+
+  it('reads a subagent tier map and reports unknown tiers and invalid targets', () => {
+    const warn = vi.fn();
+    expect(
+      parseAddonSettings(
+        '{"subagentTierMap":{"flash":" models/local-small ","pro":"models/local-large","turbo":"x","inherit":""}}',
+        warn,
+      ).subagentTierMap,
+    ).toEqual({ flash: 'models/local-small', pro: 'models/local-large' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown tier "turbo"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('subagentTierMap.inherit'));
+    expect(parseAddonSettings('{"subagentTierMap":["flash"]}', warn).subagentTierMap).toEqual({});
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('must be an object'));
   });
 
   it('uses the defaults for a missing or unreadable file', () => {
     const warn = vi.fn();
     expect(readAddonSettings({ existsSync: () => false, readFileSync: vi.fn() }, 'addon_settings.json', warn)).toEqual(
-      { hiddenNativeModels: [] },
+      { hiddenNativeModels: [], subagentTierMap: {} },
     );
     expect(warn).not.toHaveBeenCalled();
     const unreadable = {
@@ -48,7 +63,7 @@ describe('addon settings file', () => {
         throw new Error('EACCES');
       },
     };
-    expect(readAddonSettings(unreadable, 'addon_settings.json', warn)).toEqual({ hiddenNativeModels: [] });
+    expect(readAddonSettings(unreadable, 'addon_settings.json', warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
   });
 });

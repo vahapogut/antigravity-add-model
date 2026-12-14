@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Native subagent tiers on custom models
+
+- `subagentTierMap` in `addon_settings.json` maps a built-in parent's native subagent tiers (`inherit` or omitted, `flash_lite`, `flash`, `pro`) to saved custom models, so those children stop using Google quota. Custom parents and unmapped tiers keep today's behavior, and a missing or disabled target is an error (#113). See [tier map](docs/configuration.md#map-native-subagent-tiers-to-custom-models).
+
 ### Unreleased — Hide native models in the picker
 
 - New optional `addon_settings.json` beside `custom_models.json` for settings that apply to the whole addon. Its first setting, `hiddenNativeModels`, removes the listed native model IDs from the model picker, for example models your plan can't use. Their catalog entries and role flags stay, and the proxy logs the native IDs it sees so you can copy them. Nothing changes without the file (#122). See [addon settings](docs/configuration.md#addon-settings).
