@@ -58,6 +58,8 @@ interface DiagnosticsSnapshot extends ActionResult {
     outputTokens?: number;
     cachedTokens?: number;
     overflowFrom?: string;
+    requestedModel?: string;
+    route?: string;
   }[];
 }
 interface GatewayConfig {
@@ -2455,7 +2457,7 @@ window.addEventListener('DOMContentLoaded', () => {
       list.replaceChildren();
       const query = search.value.trim().toLowerCase();
       const rows = snapshot.requests.filter((r) =>
-        `${r.model} ${r.provider} ${r.overflowFrom || ''}`.toLowerCase().includes(query),
+        `${r.model} ${r.provider} ${r.overflowFrom || ''} ${r.requestedModel || ''}`.toLowerCase().includes(query),
       );
       if (!rows.length) list.append(element('p', 'agy-muted', 'No matching requests recorded.'));
       for (const r of rows) {
@@ -2468,6 +2470,17 @@ window.addEventListener('DOMContentLoaded', () => {
             `${new Date(r.timestamp).toLocaleTimeString()} · ${r.outcome}${r.status ? ` (HTTP ${r.status})` : ''} · ${r.latencyMs} ms · ${r.kind === 'generation-test' ? 'generation test' : r.stream ? 'streaming' : 'request'}`,
           ),
         );
+        if (r.kind === 'native')
+          row.append(
+            element(
+              'div',
+              'agy-muted',
+              r.route === 'account-pool'
+                ? 'Native request sent to Google through the account pool'
+                : 'Native request sent to Google (uses Google quota)',
+            ),
+          );
+        if (r.requestedModel) row.append(element('div', 'agy-muted', `Asked for ${r.requestedModel}`));
         if (r.overflowFrom)
           row.append(element('div', 'agy-muted', `Overflow from ${r.overflowFrom} after a Google quota error`));
         row.append(

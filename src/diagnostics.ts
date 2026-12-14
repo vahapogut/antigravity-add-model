@@ -3,13 +3,17 @@ import { randomUUID } from 'node:crypto';
 import type { ApiFormat } from './providers';
 
 export type DiagnosticOutcome = 'succeeded' | 'failed' | 'cancelled';
+/** `native`: a native request forwarded to Google, which uses Google quota (#114). */
+export type DiagnosticKind = 'request' | 'generation-test' | 'native';
+/** Where a forwarded native request went: the signed-in account, or the account pool. */
+export type NativeRoute = 'google' | 'account-pool';
 export interface DiagnosticRequest {
   id: string;
   timestamp: number;
   model: string;
   provider: string;
   stream: boolean;
-  kind: 'request' | 'generation-test';
+  kind: DiagnosticKind;
   outcome: DiagnosticOutcome;
   status?: number;
   latencyMs: number;
@@ -18,6 +22,10 @@ export interface DiagnosticRequest {
   cachedTokens?: number;
   /** Native model whose Google quota error sent this request to the overflow model (#113). */
   overflowFrom?: string;
+  /** The model the request asked for, when it ran on a different (custom) model. */
+  requestedModel?: string;
+  /** For native requests: where the request went. */
+  route?: NativeRoute;
 }
 
 const MAX_REQUESTS = 200;
@@ -38,8 +46,9 @@ export function beginDiagnosticRequest(input: {
   model: string;
   provider: string;
   stream: boolean;
-  kind?: 'request' | 'generation-test';
+  kind?: DiagnosticKind;
   overflowFrom?: string;
+  requestedModel?: string;
 }) {
   const timestamp = Date.now();
   const requestEpoch = epoch;
@@ -51,6 +60,12 @@ export function beginDiagnosticRequest(input: {
     if (measured !== undefined) usage[key] = Math.max(usage[key] ?? 0, measured);
   };
   return {
+    /** Drop this request without recording it, for example when another entry covers it. */
+    discard(): void {
+      if (finished) return;
+      finished = true;
+      active = Math.max(0, active - 1);
+    },
     /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
     resetUsage(): void {
       if (finished) return;
@@ -89,7 +104,13 @@ export function beginDiagnosticRequest(input: {
         update('cachedTokens', u.cachedContentTokenCount);
       }
     },
-    finish(result: { outcome: DiagnosticOutcome; status?: number; model?: string; provider?: string }): void {
+    finish(result: {
+      outcome: DiagnosticOutcome;
+      status?: number;
+      model?: string;
+      provider?: string;
+      route?: NativeRoute;
+    }): void {
       if (finished) return;
       finished = true;
       active = Math.max(0, active - 1);
@@ -106,6 +127,11 @@ export function beginDiagnosticRequest(input: {
         ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
         latencyMs: Math.max(0, Date.now() - timestamp),
         ...(input.overflowFrom ? { overflowFrom: label(input.overflowFrom) } : {}),
+        ...(input.requestedModel &&
+        input.requestedModel.replace(/^models\//, '') !== (result.model ?? input.model).replace(/^models\//, '')
+          ? { requestedModel: label(input.requestedModel) }
+          : {}),
+        ...(result.route ? { route: result.route } : {}),
         ...usage,
       });
       requests.length = Math.min(requests.length, MAX_REQUESTS);

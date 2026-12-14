@@ -1,12 +1,16 @@
 import type { ApiFormat } from './providers';
 export type DiagnosticOutcome = 'succeeded' | 'failed' | 'cancelled';
+/** `native`: a native request forwarded to Google, which uses Google quota (#114). */
+export type DiagnosticKind = 'request' | 'generation-test' | 'native';
+/** Where a forwarded native request went: the signed-in account, or the account pool. */
+export type NativeRoute = 'google' | 'account-pool';
 export interface DiagnosticRequest {
     id: string;
     timestamp: number;
     model: string;
     provider: string;
     stream: boolean;
-    kind: 'request' | 'generation-test';
+    kind: DiagnosticKind;
     outcome: DiagnosticOutcome;
     status?: number;
     latencyMs: number;
@@ -15,14 +19,21 @@ export interface DiagnosticRequest {
     cachedTokens?: number;
     /** Native model whose Google quota error sent this request to the overflow model (#113). */
     overflowFrom?: string;
+    /** The model the request asked for, when it ran on a different (custom) model. */
+    requestedModel?: string;
+    /** For native requests: where the request went. */
+    route?: NativeRoute;
 }
 export declare function beginDiagnosticRequest(input: {
     model: string;
     provider: string;
     stream: boolean;
-    kind?: 'request' | 'generation-test';
+    kind?: DiagnosticKind;
     overflowFrom?: string;
+    requestedModel?: string;
 }): {
+    /** Drop this request without recording it, for example when another entry covers it. */
+    discard(): void;
     /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
     resetUsage(): void;
     observe(value: unknown, format: ApiFormat): void;
@@ -31,6 +42,7 @@ export declare function beginDiagnosticRequest(input: {
         status?: number;
         model?: string;
         provider?: string;
+        route?: NativeRoute;
     }): void;
 };
 export declare function getDiagnostics(): {
@@ -58,7 +70,7 @@ export declare function getDiagnostics(): {
         model: string;
         provider: string;
         stream: boolean;
-        kind: "request" | "generation-test";
+        kind: DiagnosticKind;
         outcome: DiagnosticOutcome;
         status?: number;
         latencyMs: number;
@@ -67,6 +79,10 @@ export declare function getDiagnostics(): {
         cachedTokens?: number;
         /** Native model whose Google quota error sent this request to the overflow model (#113). */
         overflowFrom?: string;
+        /** The model the request asked for, when it ran on a different (custom) model. */
+        requestedModel?: string;
+        /** For native requests: where the request went. */
+        route?: NativeRoute;
     }[];
 };
 export declare function getRecentModelNames(): string[];

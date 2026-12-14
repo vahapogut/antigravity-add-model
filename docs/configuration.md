@@ -597,6 +597,17 @@ it. Usage belongs to the final attempted model; earlier failed retry/fallback
 attempts are excluded from token totals. Elapsed time covers the whole request.
 Prompt text, response text, request URLs and credentials are not retained.
 
+Native generation requests that the proxy forwards to Google are listed too, so
+you can tell which requests used Google quota and which ran on a custom model.
+Each shows the native model it asked for and where it went: **Native request sent
+to Google**, or **through the account pool** when [Native Google request
+fallback](#google-cloud-code-account-pools) answered it. Google does not report
+token usage to the proxy for these, so their usage is unknown. A custom model
+request that asked for a different model, such as a subagent routed from a native
+tier or a native picker entry, shows **Asked for &lt;model&gt;**, and a request sent
+to the [native overflow model](#native-overflow-model) shows **Overflow from
+&lt;native model&gt;**.
+
 **Test generation (uses quota)** in the model editor sends the fixed prompt
 `Reply with OK.` with a 1024-token output budget, a 30-second limit, no tools,
 retries or fallback models. It exercises the same request translation as normal

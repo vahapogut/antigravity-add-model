@@ -215,6 +215,8 @@ export async function runCustomModelRequest(
     modelAliases?: Readonly<Record<string, string>>;
     /** Native model whose quota error sent this request here (native overflow, #113). */
     overflowFrom?: string;
+    /** The model the request asked for, such as a native picker ID (Diagnostics, #114). */
+    requestedModel?: string;
   } = {},
 ): Promise<void> {
   const resolveSubagent = (selector: string) =>
@@ -259,6 +261,7 @@ export async function runCustomModelRequest(
     stream: isStream,
     kind,
     overflowFrom: routing.overflowFrom,
+    requestedModel: routing.requestedModel,
   });
 
   const writeCandidate = (candidate: unknown) => {

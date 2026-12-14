@@ -92,6 +92,7 @@ const modelIdentity_1 = require("./modelIdentity");
 const customRequest_1 = require("./proxy/customRequest");
 const modelStore_1 = require("./modelStore");
 const addonSettings_1 = require("./addonSettings");
+const diagnostics_1 = require("./diagnostics");
 const listen_1 = require("./proxy/listen");
 const subagentRouting_1 = require("./proxy/subagentRouting");
 const subagentModels_1 = require("./proxy/subagentModels");
@@ -661,11 +662,11 @@ function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
         googleReq.write(body);
     googleReq.end();
 }
-function proxyToGoogle(req, res, reqBody, nativeSubagent, overflow) {
+function proxyToGoogle(req, res, reqBody, nativeSubagent, native) {
     const generation = req.url.includes('generateContent') || req.url.includes('streamGenerateContent');
     const cloudCode = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     if (!cloudCodeRouting || !cloudCode || !generation) {
-        forwardToGoogle(req, res, reqBody, nativeSubagent, undefined, overflow);
+        forwardToGoogle(req, res, reqBody, nativeSubagent, undefined, native);
         return;
     }
     const controller = new AbortController();
@@ -675,7 +676,7 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent, overflow) {
         .resolveForGeneration(req.headers, reqBody, controller.signal)
         .then((origin) => {
         if (!res.destroyed && !res.writableEnded)
-            forwardToGoogle(req, res, reqBody, nativeSubagent, origin, overflow);
+            forwardToGoogle(req, res, reqBody, nativeSubagent, origin, native);
     })
         .catch(() => {
         if (res.destroyed || res.writableEnded)
@@ -688,7 +689,8 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent, overflow) {
     })
         .finally(() => res.off('close', cancel));
 }
-function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, overflow) {
+function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, native) {
+    const overflow = native?.overflow;
     const isCloudCodeUrl = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     const targetUrl = isCloudCodeUrl
         ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
@@ -703,6 +705,36 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, ove
     const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
     const failoverEnabled = isCloudCodeUrl && isGeneration && !!(0, googlePoolFailover_1.resolveGoogleFailoverPool)(loadCustomModels(), reqBody);
     const overflowEnabled = isGeneration && !!overflow;
+    // Record forwarded native generation requests, which use Google quota (#114).
+    let route = 'google';
+    let overflowed = false;
+    let forwardFailed = false;
+    const diagnostic = isGeneration
+        ? (0, diagnostics_1.beginDiagnosticRequest)({
+            model: nativeModelLabel(native, parsedUrl.pathname),
+            provider: 'google',
+            stream: req.url.includes('streamGenerateContent') || req.url.includes('alt=sse'),
+            kind: 'native',
+        })
+        : undefined;
+    if (diagnostic)
+        res.once('close', () => {
+            // An overflow is recorded on the custom model's own entry.
+            if (overflowed)
+                return diagnostic.discard();
+            const status = res.headersSent ? res.statusCode : undefined;
+            diagnostic.finish({
+                outcome: res.writableFinished
+                    ? status !== undefined && status < 400
+                        ? 'succeeded'
+                        : 'failed'
+                    : forwardFailed
+                        ? 'failed'
+                        : 'cancelled',
+                status,
+                route,
+            });
+        });
     if (shouldBufferAndModify) {
         delete headers['accept-encoding'];
     }
@@ -716,6 +748,7 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, ove
     };
     let nativeResponse;
     const failForwarding = (status, message) => {
+        forwardFailed = true;
         if (stoppingProxy || res.destroyed || res.writableEnded || res.socket?.destroyed)
             return;
         if (res.headersSent) {
@@ -753,6 +786,9 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, ove
                     return;
                 const original = Buffer.concat(chunks);
                 const errorText = original.toString('utf8');
+                // The pool writes its own response; if it gives up, the route is Google again below.
+                if (failoverEnabled)
+                    route = 'account-pool';
                 const pooled = failoverEnabled
                     ? (0, googlePoolFailover_1.attemptGooglePoolFailover)(req, res, reqBody, proxyRes, errorText, {
                         loadCustomModels,
@@ -766,12 +802,14 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, ove
                     .then((handled) => {
                     if (handled || stoppingProxy || res.destroyed || res.writableEnded)
                         return;
+                    route = 'google';
                     // The account pool gave up (or there is none) and nothing reached Antigravity yet.
-                    if (overflowEnabled &&
-                        !res.headersSent &&
-                        (0, googlePoolFailover_1.isNativeOverflowFailure)(proxyRes.statusCode || 500, errorText) &&
-                        overflow.run())
-                        return;
+                    if (overflowEnabled && !res.headersSent && (0, googlePoolFailover_1.isNativeOverflowFailure)(proxyRes.statusCode || 500, errorText)) {
+                        overflowed = true;
+                        if (overflow.run())
+                            return;
+                        overflowed = false;
+                    }
                     const responseHeaders = forwardingHeaders(proxyRes.headers);
                     responseHeaders['content-length'] = String(original.length);
                     res.writeHead(proxyRes.statusCode || 429, responseHeaders);
@@ -968,10 +1006,19 @@ function downloadFileContent(url, authHeader) {
     });
 }
 // ─── Custom Model Request Handler ─────────────────────────────────────────
-function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true, overflowFrom) {
+function handleCustomModelRequest(res, model, body, isStream, options = {}) {
     if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
         return;
-    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope, 'request', { modelAliases: loadAddonSettings().modelAliases, overflowFrom });
+    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), options.cloudEnvelope ?? true, 'request', {
+        modelAliases: loadAddonSettings().modelAliases,
+        overflowFrom: options.overflowFrom,
+        requestedModel: options.requestedModel,
+    });
+}
+/** The native model name for Diagnostics, without parsing the request body. */
+function nativeModelLabel(native, pathname) {
+    const named = typeof native?.model === 'string' && native.model ? native.model : /\/models\/([^/:]+):/.exec(pathname)?.[1];
+    return named ? named.replace(/^models\//, '') : 'native model';
 }
 /**
  * The native overflow for one generation request, or undefined when nativeOverflowModel
@@ -1513,7 +1560,9 @@ function handleRequest(req, res) {
                         const isStream = req.url.includes('streamGenerateContent') || req.url.includes('alt=sse');
                         // Resolve fileData URIs then route to translator
                         resolveFileData(prepared.body, req.headers, res).then(() => {
-                            handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStream);
+                            handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStream, {
+                                requestedModel: typeof modelName === 'string' ? modelName : undefined,
+                            });
                         });
                         return;
                     }
@@ -1530,12 +1579,17 @@ function handleRequest(req, res) {
                             context: withTierMap(prepared.context),
                             resolve: resolveSubagent,
                         }
-                        : undefined, nativeOverflow(customModels, modelName, (model, from) => {
-                        const isStream = req.url.includes('streamGenerateContent') || req.url.includes('alt=sse');
-                        resolveFileData(prepared.body, req.headers, res).then(() => {
-                            handleCustomModelRequest(res, model, prepared.body, isStream, true, from);
-                        });
-                    }));
+                        : undefined, {
+                        model: modelName,
+                        overflow: nativeOverflow(customModels, modelName, (model, from) => {
+                            const isStream = req.url.includes('streamGenerateContent') || req.url.includes('alt=sse');
+                            resolveFileData(prepared.body, req.headers, res).then(() => {
+                                handleCustomModelRequest(res, model, prepared.body, isStream, {
+                                    overflowFrom: from,
+                                });
+                            });
+                        }),
+                    });
                     return;
                 }
             }
@@ -1577,7 +1631,10 @@ function handleRequest(req, res) {
                     : requestedCustomModel;
                 if (matchedCustomModel) {
                     resolveFileData(prepared.body, req.headers, res).then(() => {
-                        handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStandardStream, false);
+                        handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStandardStream, {
+                            cloudEnvelope: false,
+                            requestedModel: matchedModelName,
+                        });
                     });
                     return;
                 }
@@ -1586,11 +1643,17 @@ function handleRequest(req, res) {
                         context: withTierMap(prepared.context),
                         resolve: resolveSubagent,
                     }
-                    : undefined, nativeOverflow(customModels, matchedModelName, (model, from) => {
-                    resolveFileData(prepared.body, req.headers, res).then(() => {
-                        handleCustomModelRequest(res, model, prepared.body, isStandardStream, false, from);
-                    });
-                }));
+                    : undefined, {
+                    model: matchedModelName,
+                    overflow: nativeOverflow(customModels, matchedModelName, (model, from) => {
+                        resolveFileData(prepared.body, req.headers, res).then(() => {
+                            handleCustomModelRequest(res, model, prepared.body, isStandardStream, {
+                                cloudEnvelope: false,
+                                overflowFrom: from,
+                            });
+                        });
+                    }),
+                });
                 return;
             }
             catch (e) {

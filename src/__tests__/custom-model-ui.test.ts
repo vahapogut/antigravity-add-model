@@ -110,6 +110,30 @@ async function fixture(
           kind: 'request',
           overflowFrom: 'gemini-native-pro',
         },
+        {
+          id: 'native',
+          timestamp: Date.now(),
+          model: 'gemini-native-flash',
+          provider: 'google',
+          outcome: 'succeeded',
+          status: 200,
+          latencyMs: 40,
+          stream: true,
+          kind: 'native',
+          route: 'account-pool',
+        },
+        {
+          id: 'routed',
+          timestamp: Date.now(),
+          model: 'models/child',
+          provider: 'openai',
+          outcome: 'succeeded',
+          status: 200,
+          latencyMs: 20,
+          stream: true,
+          kind: 'request',
+          requestedModel: 'gemini-4-hydrogen-medium',
+        },
       ],
     }),
     'storage:clear-diagnostics': () => ({ success: true }),
@@ -405,6 +429,12 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain('<script>bad()</script>');
     expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain(
       'Overflow from gemini-native-pro after a Google quota error',
+    );
+    expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain(
+      'Native request sent to Google through the account pool',
+    );
+    expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain(
+      'Asked for gemini-4-hydrogen-medium',
     );
     expect(f.document.querySelector('#agy-modal-overlay script')).toBeNull();
     const search = f.input('agy-diagnostics-search', 'missing');

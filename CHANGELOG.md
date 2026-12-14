@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Native requests in Diagnostics
+
+- Diagnostics now lists native generation requests that the proxy forwards to Google, with the model they asked for and whether they went to Google directly or through the account pool, so you can see which requests used Google quota. Custom model requests that asked for a different model, such as a routed subagent, show the model they asked for (#114).
+
 ### Unreleased — Native overflow model
 
 - `nativeOverflowModel` in `addon_settings.json` sends a native generation request to a saved custom model when Google refuses it for quota (HTTP 429 or `RESOURCE_EXHAUSTED`), after the account pool has given up and before any output reached Antigravity. A 403 still reaches Antigravity. The switch is logged and shown in Diagnostics; if the model is missing or disabled, Google's error is returned as before (#113). See [native overflow model](docs/configuration.md#native-overflow-model).

@@ -268,6 +268,7 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
         stream: isStream,
         kind,
         overflowFrom: routing.overflowFrom,
+        requestedModel: routing.requestedModel,
     });
     const writeCandidate = (candidate) => {
         if (signal.aborted || res.destroyed)

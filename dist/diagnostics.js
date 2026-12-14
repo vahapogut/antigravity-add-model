@@ -28,6 +28,13 @@ function beginDiagnosticRequest(input) {
             usage[key] = Math.max(usage[key] ?? 0, measured);
     };
     return {
+        /** Drop this request without recording it, for example when another entry covers it. */
+        discard() {
+            if (finished)
+                return;
+            finished = true;
+            active = Math.max(0, active - 1);
+        },
         /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
         resetUsage() {
             if (finished)
@@ -87,6 +94,11 @@ function beginDiagnosticRequest(input) {
                 ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
                 latencyMs: Math.max(0, Date.now() - timestamp),
                 ...(input.overflowFrom ? { overflowFrom: label(input.overflowFrom) } : {}),
+                ...(input.requestedModel &&
+                    input.requestedModel.replace(/^models\//, '') !== (result.model ?? input.model).replace(/^models\//, '')
+                    ? { requestedModel: label(input.requestedModel) }
+                    : {}),
+                ...(result.route ? { route: result.route } : {}),
                 ...usage,
             });
             requests.length = Math.min(requests.length, MAX_REQUESTS);
