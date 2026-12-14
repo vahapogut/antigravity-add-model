@@ -32,6 +32,7 @@ export const REQUIRED_BUILD_FILES = [
   'generationProbe.js',
   'googleAccounts.js',
   'googlePoolPolicy.js',
+  'nativeQuotaFallback.js',
   'googleOAuth.js',
   'googleNativeClient.js',
   'googleOnboarding.js',

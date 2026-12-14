@@ -210,11 +210,13 @@ export async function runCustomModelRequest(
   allModels: CustomModel[],
   cloudEnvelope = true,
   kind: 'request' | 'generation-test' = 'request',
+  preparedRequest?: ReturnType<typeof subagentRouting.prepareRequest>,
+  diagnosticCause?: { cause: 'quota-reserve'; originalModel: string },
 ): Promise<void> {
   const resolveSubagent = (selector: string) => resolveConfiguredSubagentModel(allModels, selector)?.name;
   let prepared: ReturnType<typeof subagentRouting.prepareRequest>;
   try {
-    prepared = subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
+    prepared = preparedRequest || subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
     originalBody = prepared.body;
     if (prepared.modelName) primary = resolveConfiguredSubagentModel(allModels, prepared.modelName)!;
   } catch (error) {
@@ -251,6 +253,7 @@ export async function runCustomModelRequest(
     provider: primary.provider,
     stream: isStream,
     kind,
+    ...(diagnosticCause ? { cause: diagnosticCause.cause, originalModel: diagnosticCause.originalModel } : {}),
   });
 
   const writeCandidate = (candidate: unknown) => {

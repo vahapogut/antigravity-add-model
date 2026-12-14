@@ -1,3 +1,5 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
+import { clearDiagnostics, getDiagnostics } from '../diagnostics';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import * as subagentRoutingModule from '../proxy/subagentRouting';
@@ -54,6 +56,7 @@ async function fixture(
   lookup?: ConstructorParameters<typeof CloudCodeRouting>[1],
   shutdownGraceMs?: number,
   models: Record<string, unknown>[] = [],
+  overrides: Record<string, unknown> = {},
 ) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'agy-forwarding-'));
   directories.push(directory);
@@ -88,6 +91,7 @@ async function fixture(
     zlib,
     electron: { app: { getAppPath: () => path.resolve('scratch/forwarding-fixture') } },
     'electron-log': log,
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': { startCleanupInterval: vi.fn(), stopCleanupInterval: vi.fn(), recordOfficialQuota },
     './proxy/modelUtils': {},
     './proxy/modelCatalog': modelCatalog,
@@ -118,6 +122,7 @@ async function fixture(
       listenProxy: (server: http.Server) => listenProxy(server, 0),
     },
   };
+  Object.assign(dependencies, overrides);
   const module = {
     exports: {} as { startProxy(options: ProxyStartOptions): Promise<number>; stopProxy(): Promise<void> },
   };
@@ -137,6 +142,7 @@ async function fixture(
   });
   proxies.push(module.exports);
   return {
+    directory,
     url: `http://127.0.0.1:${await module.exports.startProxy({ dataDirectory: directory, ideCloudCodeRouting, shutdownGraceMs })}`,
     forwarded,
     idleTimeouts,
@@ -177,6 +183,197 @@ function post(url: string, body: string, chunked: boolean, timeoutMs = 3000) {
     } else request.end(body);
   });
 }
+
+describe('native quota continuity over real HTTP', () => {
+  const exhausted = { error: { status: 'RESOURCE_EXHAUSTED', details: [
+    { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'QUOTA_EXHAUSTED', metadata: { quotaResetDelay: '1h' } },
+  ] } };
+  const settingsFor = (model: Record<string, unknown>) => ({ version: 1 as const, enabled: true,
+    singleModelName: model.name as string,
+    orchestration: { plannerModelName: model.name as string, executorModelName: model.name as string },
+    recoveryPolicy: 'automatic' as const });
+  const reserveModel = (upstream: string, extra: Record<string, unknown> = {}) => ({ name: 'reserve', provider: 'openai',
+    apiFormat: 'openai', externalModelName: 'reserve', apiUrl: upstream + '/reserve', apiKey: 'reserve-key',
+    encrypted: true, maxRetries: 0, ...extra });
+  it('preserves a partially emitted tool call and switches only the next native inference', async () => {
+    const emitted = 'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"read_file","args":{},"id":"already-emitted"}}]}}]}}\n\n' +
+      `data: ${JSON.stringify(exhausted)}\n\n`;
+    let nativeCalls = 0;
+    const reserveBodies: string[] = [];
+    const upstream = await serve((req, res) => {
+      if (!req.url?.startsWith('/reserve')) { nativeCalls++; res.setHeader('Content-Type', 'text/event-stream'); res.end(emitted); return; }
+      let body = ''; req.on('data', (part) => { body += part; }); req.on('end', () => {
+        reserveBodies.push(body); res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'resumed' }, finish_reason: 'stop' }] }));
+      });
+    });
+    const model = reserveModel(upstream);
+    const proxy = await fixture(upstream, false, undefined, undefined, [model]);
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const body = { model: 'official', request: { labels: { cascade_id: 'partial' }, contents: [{ role: 'user', parts: [{ text: 'Read.' }] }] } };
+    const first = await post(proxy.url + '/v1internal:streamGenerateContent?alt=sse', JSON.stringify(body), false);
+    expect(first.body.toString()).toBe(emitted);
+    expect(reserveBodies).toEqual([]);
+    expect(manager.states()).toHaveLength(1);
+    const next = await post(proxy.url + '/v1internal:generateContent', JSON.stringify({ ...body, request: {
+      ...body.request, contents: [...body.request.contents,
+        { role: 'model', parts: [{ functionCall: { name: 'read_file', args: {}, id: 'already-emitted' } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'read_file', id: 'already-emitted', response: { result: 'completed-once' } } }] }],
+    } }), false);
+    expect(next.body.toString()).toContain('resumed');
+    expect(nativeCalls).toBe(1);
+    expect(reserveBodies).toHaveLength(1);
+    expect(reserveBodies[0]).toContain('completed-once');
+  });
+  it('keeps unknown conversation identities and explicit custom selections outside native fallback', async () => {
+    let nativeCalls = 0; let reserveCalls = 0;
+    const upstream = await serve((req, res) => {
+      if (req.url?.startsWith('/reserve')) { reserveCalls++; req.resume(); res.setHeader('Content-Type', 'application/json');
+        res.end('{"choices":[{"message":{"role":"assistant","content":"explicit custom"},"finish_reason":"stop"}]}');
+      } else { nativeCalls++; res.writeHead(429); res.end(JSON.stringify(exhausted)); }
+    });
+    const model = reserveModel(upstream, { name: 'models/reserve' });
+    const proxy = await fixture(upstream, false, undefined, undefined, [model]);
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const unknown = await post(proxy.url + '/v1internal:generateContent', '{"model":"official","request":{"contents":[]}}', false);
+    expect(unknown.status).toBe(429); expect(manager.states()).toEqual([]);
+    const custom = await post(proxy.url + '/v1internal:generateContent', JSON.stringify({ model: model.name,
+      request: { labels: { cascade_id: 'explicit' }, contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] } }), false);
+    expect(custom.status).toBe(200); expect(custom.body.toString()).toContain('explicit custom');
+    expect(nativeCalls).toBe(1); expect(reserveCalls).toBe(1); expect(manager.states()).toEqual([]);
+  });
+  it('replays the pending inference once with the reserve credentials and preserved tools/history', async () => {
+    clearDiagnostics();
+    let nativeCalls = 0;
+    const reserveRequests: { headers: http.IncomingHttpHeaders; body: Record<string, unknown> }[] = [];
+    const upstream = await serve((req, res) => {
+      if (req.url?.startsWith('/reserve')) {
+        let body = ''; req.on('data', (part) => { body += part; });
+        req.on('end', () => {
+          reserveRequests.push({ headers: req.headers, body: JSON.parse(body) });
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'continued' }, finish_reason: 'stop' }] }));
+        });
+      } else { nativeCalls++; res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(exhausted)); }
+    });
+    const model = reserveModel(upstream, { name: 'models/reserve', displayName: 'Reserve', externalModelName: 'reserve-test',
+      apiKey: 'reserve-only-key' });
+    const proxy = await fixture(upstream, false, undefined, undefined, [model]);
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const payload = JSON.stringify({ model: 'gemini-4-neon-medium', request: {
+      labels: { cascade_id: 'quota-chat', root_cascade_id: 'quota-chat' },
+      systemInstruction: { parts: [{ text: 'Keep the original system instruction.' }] },
+      contents: [{ role: 'user', parts: [{ text: 'Continue from the completed tool result.' }] },
+        { role: 'model', parts: [{ functionCall: { name: 'read_file', args: { path: 'fixture.txt' }, id: 'done-call' } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'read_file', id: 'done-call', response: { text: 'already executed' } } }] }],
+      tools: [{ functionDeclarations: [{ name: 'read_file', parameters: { type: 'object', properties: { path: { type: 'string' } } } }] }],
+    } });
+    const result = await post(proxy.url + '/v1internal:generateContent', payload, false);
+    expect(result.status).toBe(200);
+    expect(result.headers['x-antigravity-reserve-model']).toBe(model.name);
+    expect(result.body.toString()).toContain('continued');
+    expect(nativeCalls).toBe(1);
+    expect(reserveRequests).toHaveLength(1);
+    expect(reserveRequests[0].headers.authorization).toBe('Bearer reserve-only-key');
+    expect(JSON.stringify(reserveRequests[0].body)).not.toContain('forwarding-fixture-token');
+    expect(JSON.stringify(reserveRequests[0].body)).toContain('already executed');
+    expect(JSON.stringify(reserveRequests[0].body)).toContain('Keep the original system instruction.');
+    expect(JSON.stringify(reserveRequests[0].body)).toContain('read_file');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(getDiagnostics().requests.find((request) => request.cause === 'quota-reserve')).toMatchObject({
+      cause: 'quota-reserve', originalModel: 'gemini-4-neon-medium', outcome: 'succeeded',
+    });
+    await post(proxy.url + '/v1internal:generateContent', payload, false);
+    expect(nativeCalls).toBe(1);
+    expect(reserveRequests).toHaveLength(2);
+    expect(manager.states()).toHaveLength(1);
+  });
+  it('uses the reserve only after the Google account pool has given up', async () => {
+    let nativeCalls = 0;
+    const reserveBodies: string[] = [];
+    const upstream = await serve((req, res) => {
+      if (!req.url?.startsWith('/reserve')) { nativeCalls++; res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(exhausted)); return; }
+      let body = ''; req.on('data', (part) => { body += part; }); req.on('end', () => {
+        reserveBodies.push(body); res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'after-pool' }, finish_reason: 'stop' }] }));
+      });
+    });
+    const model = reserveModel(upstream, { name: 'models/reserve' });
+    const failover = {
+      resolveGoogleFailoverPool: vi.fn(() => ({ name: 'pool', googleAccounts: [{}], googlePool: {} })),
+      attemptGooglePoolFailover: vi.fn(async () => false),
+    };
+    const proxy = await fixture(upstream, false, undefined, undefined, [model], { './proxy/googlePoolFailover': failover });
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const result = await post(proxy.url + '/v1internal:generateContent', JSON.stringify({ model: 'gemini-4-neon-medium',
+      request: { labels: { cascade_id: 'pool-first' }, contents: [{ role: 'user', parts: [{ text: 'Continue.' }] }] } }), false);
+    expect(failover.attemptGooglePoolFailover).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe(200);
+    expect(result.body.toString()).toContain('after-pool');
+    expect(nativeCalls).toBe(1);
+    expect(reserveBodies).toHaveLength(1);
+  });
+  it('does not activate the reserve when the Google account pool handled the failure', async () => {
+    let nativeCalls = 0; let reserveCalls = 0;
+    const upstream = await serve((_req, res) => {
+      nativeCalls++; res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(exhausted));
+    });
+    const model = reserveModel(upstream);
+    const failover = {
+      resolveGoogleFailoverPool: vi.fn(() => ({ name: 'pool', googleAccounts: [{}], googlePool: {} })),
+      attemptGooglePoolFailover: vi.fn(async (_req: http.IncomingMessage, res: http.ServerResponse) => {
+        res.writeHead(429, { 'Content-Type': 'text/plain' });
+        res.end('handled-by-pool');
+        return true;
+      }),
+    };
+    const proxy = await fixture(upstream, false, undefined, undefined, [model], { './proxy/googlePoolFailover': failover });
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const result = await post(proxy.url + '/v1internal:generateContent', JSON.stringify({ model: 'gemini-4-neon-medium',
+      request: { labels: { cascade_id: 'pool-handled' }, contents: [] } }), false);
+    expect(failover.attemptGooglePoolFailover).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe(429);
+    expect(result.body.toString()).toBe('handled-by-pool');
+    expect(nativeCalls).toBe(1);
+    expect(reserveCalls).toBe(0);
+    expect(manager.states()).toEqual([]);
+  });
+  it('keeps the original 429 when the configured reserve is missing or disabled', async () => {
+    const upstream = await serve((_req, res) => { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(exhausted)); });
+    const writeSettings = (proxyDirectory: string, name: string) => fs.writeFileSync(path.join(proxyDirectory, 'native_fallback.json'),
+      JSON.stringify({ version: 1, enabled: true, singleModelName: name,
+        orchestration: { plannerModelName: '', executorModelName: '' }, recoveryPolicy: 'automatic' }));
+    const request = JSON.stringify({ model: 'gemini-4-neon-medium',
+      request: { labels: { cascade_id: 'missing-reserve' }, contents: [] } });
+    const missing = await fixture(upstream, false, undefined, undefined, []);
+    writeSettings(missing.directory, 'missing');
+    const missingResult = await post(missing.url + '/v1internal:generateContent', request, false);
+    expect(missingResult.status).toBe(429);
+    expect(missingResult.body.toString()).toContain('QUOTA_EXHAUSTED');
+    expect(nativeQuotaFallback.getNativeFallbackManager(missing.directory).states()).toEqual([]);
+    const disabledModel = reserveModel(upstream, { name: 'models/disabled', enabled: false });
+    const disabled = await fixture(upstream, false, undefined, undefined, [disabledModel]);
+    writeSettings(disabled.directory, 'models/disabled');
+    const disabledResult = await post(disabled.url + '/v1internal:generateContent', request, false);
+    expect(disabledResult.status).toBe(429);
+  });
+  it.each([401, 403, 429, 503])('passes unrelated status %i through without activating a reserve', async (code) => {
+    const upstream = await serve((_req, res) => { res.writeHead(code); res.end('{"error":{"message":"capacity or authorization failure"}}'); });
+    const model = reserveModel(upstream);
+    const proxy = await fixture(upstream, false, undefined, undefined, [model]);
+    const manager = nativeQuotaFallback.getNativeFallbackManager(proxy.directory);
+    manager.save(settingsFor(model), [model]);
+    const result = await post(proxy.url + '/v1internal:generateContent', JSON.stringify({ model: 'gemini-4-neon-medium',
+      request: { labels: { cascade_id: 'quota-chat' }, contents: [] } }), false);
+    expect(result.status).toBe(code);
+    expect(manager.states()).toEqual([]);
+  });
+});
 
 describe('official generation idle timeout', () => {
   it('propagates client cancellation to the official generation socket', async () => {

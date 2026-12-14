@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +90,7 @@ async function fixture(models: CustomModel[], fallback: string, addonSettingsVal
     zlib,
     electron: { app: { getAppPath: () => directory } },
     'electron-log': { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': shared,
     './proxy/modelUtils': modelUtils,
     './proxy/modelCatalog': modelCatalog,

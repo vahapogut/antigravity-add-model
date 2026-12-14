@@ -225,11 +225,11 @@ function buildFallbackChain(primary, allModels) {
     return chain;
 }
 /** The sole retry/fallback owner; nothing is retried after any model output was received. */
-async function runCustomModelRequest(res, primary, originalBody, isStream, allModels, cloudEnvelope = true, kind = 'request') {
+async function runCustomModelRequest(res, primary, originalBody, isStream, allModels, cloudEnvelope = true, kind = 'request', preparedRequest, diagnosticCause) {
     const resolveSubagent = (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(allModels, selector)?.name;
     let prepared;
     try {
-        prepared = subagentRouting_1.subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
+        prepared = preparedRequest || subagentRouting_1.subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
         originalBody = prepared.body;
         if (prepared.modelName)
             primary = (0, subagentModels_1.resolveConfiguredSubagentModel)(allModels, prepared.modelName);
@@ -267,6 +267,7 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
         provider: primary.provider,
         stream: isStream,
         kind,
+        ...(diagnosticCause ? { cause: diagnosticCause.cause, originalModel: diagnosticCause.originalModel } : {}),
     });
     const writeCandidate = (candidate) => {
         if (signal.aborted || res.destroyed)

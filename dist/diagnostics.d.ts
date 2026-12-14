@@ -9,6 +9,9 @@ export interface DiagnosticRequest {
     kind: 'request' | 'generation-test';
     outcome: DiagnosticOutcome;
     status?: number;
+    /** Marks the request that continued a native conversation after exhausted Google quota. */
+    cause?: 'quota-reserve';
+    originalModel?: string;
     latencyMs: number;
     inputTokens?: number;
     outputTokens?: number;
@@ -19,6 +22,8 @@ export declare function beginDiagnosticRequest(input: {
     provider: string;
     stream: boolean;
     kind?: 'request' | 'generation-test';
+    cause?: 'quota-reserve';
+    originalModel?: string;
 }): {
     /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
     resetUsage(): void;
@@ -58,6 +63,9 @@ export declare function getDiagnostics(): {
         kind: "request" | "generation-test";
         outcome: DiagnosticOutcome;
         status?: number;
+        /** Marks the request that continued a native conversation after exhausted Google quota. */
+        cause?: "quota-reserve";
+        originalModel?: string;
         latencyMs: number;
         inputTokens?: number;
         outputTokens?: number;

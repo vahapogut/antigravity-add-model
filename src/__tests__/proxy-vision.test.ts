@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import * as subagentRoutingModule from '../proxy/subagentRouting';
@@ -74,6 +75,7 @@ async function fixture(models: CustomModel[]) {
     path,
     electron: { app: { getPath: () => directory, getAppPath: () => directory } },
     'electron-log': { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': shared,
     './proxy/modelUtils': modelUtils,
     './proxy/modelCatalog': modelCatalog,

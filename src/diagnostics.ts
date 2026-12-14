@@ -12,6 +12,9 @@ export interface DiagnosticRequest {
   kind: 'request' | 'generation-test';
   outcome: DiagnosticOutcome;
   status?: number;
+  /** Marks the request that continued a native conversation after exhausted Google quota. */
+  cause?: 'quota-reserve';
+  originalModel?: string;
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
@@ -37,6 +40,8 @@ export function beginDiagnosticRequest(input: {
   provider: string;
   stream: boolean;
   kind?: 'request' | 'generation-test';
+  cause?: 'quota-reserve';
+  originalModel?: string;
 }) {
   const timestamp = Date.now();
   const requestEpoch = epoch;
@@ -101,6 +106,8 @@ export function beginDiagnosticRequest(input: {
         kind: input.kind || 'request',
         outcome: result.outcome,
         ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
+        ...(input.cause ? { cause: input.cause } : {}),
+        ...(input.originalModel ? { originalModel: label(input.originalModel) } : {}),
         latencyMs: Math.max(0, Date.now() - timestamp),
         ...usage,
       });

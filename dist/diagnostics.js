@@ -85,6 +85,8 @@ function beginDiagnosticRequest(input) {
                 kind: input.kind || 'request',
                 outcome: result.outcome,
                 ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
+                ...(input.cause ? { cause: input.cause } : {}),
+                ...(input.originalModel ? { originalModel: label(input.originalModel) } : {}),
                 latencyMs: Math.max(0, Date.now() - timestamp),
                 ...usage,
             });

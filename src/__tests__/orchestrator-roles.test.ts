@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -93,6 +94,7 @@ async function proxyFixture(
     zlib,
     electron: { app: { getAppPath: () => path.resolve('scratch/orchestrator-roles-fixture') } },
     'electron-log': log,
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': { startCleanupInterval: vi.fn(), stopCleanupInterval: vi.fn(), recordOfficialQuota: vi.fn() },
     './proxy/modelUtils': modelUtils,
     './proxy/modelCatalog': modelCatalog,

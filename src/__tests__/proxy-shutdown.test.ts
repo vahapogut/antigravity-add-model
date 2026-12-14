@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as http from 'node:http';
@@ -23,7 +24,8 @@ const dependencies: Record<string, unknown> = {
   fs,
   path,
   'electron-log': { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
-  './proxy/shared': { startCleanupInterval: vi.fn(), stopCleanupInterval: vi.fn() },
+  './nativeQuotaFallback': nativeQuotaFallback,
+    './proxy/shared': { startCleanupInterval: vi.fn(), stopCleanupInterval: vi.fn() },
   './proxy/modelUtils': {},
   './proxy/cloudCodeRouting': {},
   './proxy/modelCatalog': {},

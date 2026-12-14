@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -113,6 +114,7 @@ async function fixture(options: ProxyStartOptions = {}, overrides: Record<string
     path,
     electron: { app: { getAppPath: () => directory } },
     'electron-log': { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': shared,
     './proxy/modelUtils': modelUtils,
     './proxy/modelCatalog': modelCatalog,

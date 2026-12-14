@@ -1,3 +1,4 @@
+import * as nativeQuotaFallback from '../nativeQuotaFallback';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import * as subagentRoutingModule from '../proxy/subagentRouting';
@@ -87,6 +88,7 @@ function fixture(fixed = true) {
     path,
     electron: { app: { getAppPath: () => directory } },
     'electron-log': { info: vi.fn(), error: vi.fn() },
+    './nativeQuotaFallback': nativeQuotaFallback,
     './proxy/shared': {
       startCleanupInterval,
       stopCleanupInterval,

@@ -51,6 +51,7 @@ const https = __importStar(require("https"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const electron_log_1 = __importDefault(require("electron-log"));
+const nativeQuotaFallback_1 = require("./nativeQuotaFallback");
 // ─── Imports ──────────────────────────────────────────────────────────────
 let server = null;
 let proxyPort = 0;
@@ -644,11 +645,27 @@ function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
         googleReq.write(body);
     googleReq.end();
 }
-function proxyToGoogle(req, res, reqBody, nativeSubagent) {
+function fallbackContext(call) {
+    return call.manager.contextForRequest(call.body, call.modelName);
+}
+async function runNativeReserve(call, res, name) {
+    if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
+        return;
+    const model = call.models.find((entry) => entry.name === name);
+    if (!model)
+        throw new Error('The quota reserve model is unavailable.');
+    await resolveFileData(call.prepared.body, call.headers, res);
+    if (res.destroyed || res.writableEnded)
+        return;
+    res.setHeader('X-Antigravity-Reserve-Model', model.name);
+    const reserve = { ...model, fallbackModels: model.fallbackModels?.filter((name) => call.models.some((candidate) => candidate.name === name && (0, nativeQuotaFallback_1.eligibleFallbackModel)(candidate))) };
+    await (0, customRequest_1.runCustomModelRequest)(res, reserve, call.prepared.body, call.stream, call.models, true, 'request', call.prepared, { cause: 'quota-reserve', originalModel: call.modelName });
+}
+function proxyToGoogle(req, res, reqBody, nativeSubagent, fallback) {
     const generation = req.url.includes('generateContent') || req.url.includes('streamGenerateContent');
     const cloudCode = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     if (!cloudCodeRouting || !cloudCode || !generation) {
-        forwardToGoogle(req, res, reqBody, nativeSubagent);
+        forwardToGoogle(req, res, reqBody, nativeSubagent, undefined, fallback);
         return;
     }
     const controller = new AbortController();
@@ -658,7 +675,7 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent) {
         .resolveForGeneration(req.headers, reqBody, controller.signal)
         .then((origin) => {
         if (!res.destroyed && !res.writableEnded)
-            forwardToGoogle(req, res, reqBody, nativeSubagent, origin);
+            forwardToGoogle(req, res, reqBody, nativeSubagent, origin, fallback);
     })
         .catch(() => {
         if (res.destroyed || res.writableEnded)
@@ -671,7 +688,7 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent) {
     })
         .finally(() => res.off('close', cancel));
 }
-function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
+function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, fallback) {
     const isCloudCodeUrl = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     const targetUrl = isCloudCodeUrl
         ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
@@ -683,6 +700,8 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
     // Never replay their chunked wire framing together with a content length.
     headers['content-length'] = String(reqBody.length);
     const isGeneration = req.url.includes('generateContent') || req.url.includes('streamGenerateContent');
+    if (fallback && isGeneration)
+        headers['accept-encoding'] = 'identity';
     const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
     const failoverEnabled = isCloudCodeUrl && isGeneration && !!(0, googlePoolFailover_1.resolveGoogleFailoverPool)(loadCustomModels(), reqBody);
     if (shouldBufferAndModify) {
@@ -708,7 +727,15 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
         res.end(JSON.stringify({ error: { message } }));
     };
     const proxyReq = https.request(parsedUrl, options, (proxyRes) => {
-        if (failoverEnabled &&
+        if (fallback) {
+            const failed = () => { const context = fallbackContext(fallback); if (context)
+                fallback.manager.officialFailure(context); };
+            proxyRes.once('error', failed);
+            proxyRes.once('aborted', failed);
+            if ((proxyRes.statusCode || 500) >= 500)
+                failed();
+        }
+        if ((failoverEnabled || fallback) &&
             (proxyRes.statusCode === 429 || proxyRes.statusCode === 403 || proxyRes.statusCode === 400)) {
             const chunks = [];
             let bytes = 0;
@@ -729,28 +756,96 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
                 else
                     chunks.push(chunk);
             });
-            proxyRes.once('end', () => {
+            proxyRes.once('end', async () => {
                 if (interrupted)
                     return;
                 const original = Buffer.concat(chunks);
-                void (0, googlePoolFailover_1.attemptGooglePoolFailover)(req, res, reqBody, proxyRes, original.toString('utf8'), {
-                    loadCustomModels,
-                    forwardingHeaders,
-                    trackUpstream,
-                    isStopping: () => !!stoppingProxy,
-                    log: electron_log_1.default,
-                }, nativeSubagent, cloudCodeOrigin || targetUrl)
-                    .then((handled) => {
-                    if (handled || stoppingProxy || res.destroyed || res.writableEnded)
+                // The reserve only sees quota failures the Google account pool could not serve.
+                if (failoverEnabled) {
+                    try {
+                        const handled = await (0, googlePoolFailover_1.attemptGooglePoolFailover)(req, res, reqBody, proxyRes, original.toString('utf8'), {
+                            loadCustomModels,
+                            forwardingHeaders,
+                            trackUpstream,
+                            isStopping: () => !!stoppingProxy,
+                            log: electron_log_1.default,
+                        }, nativeSubagent, cloudCodeOrigin || targetUrl);
+                        if (handled || stoppingProxy || res.destroyed || res.writableEnded)
+                            return;
+                    }
+                    catch {
+                        failForwarding(502, 'Google account failover failed.');
                         return;
-                    const responseHeaders = forwardingHeaders(proxyRes.headers);
-                    responseHeaders['content-length'] = String(original.length);
-                    res.writeHead(proxyRes.statusCode || 429, responseHeaders);
-                    res.end(original);
-                })
-                    .catch(() => failForwarding(502, 'Google account failover failed.'));
+                    }
+                }
+                if (fallback) {
+                    try {
+                        const text = proxyRes.headers['content-encoding'] === 'gzip'
+                            ? require('zlib').gunzipSync(original, { maxOutputLength: 64 * 1024 }).toString('utf8') : original.toString('utf8');
+                        const context = fallbackContext(fallback);
+                        const reserve = context && fallback.manager.activate(context, proxyRes.statusCode || 500, text, fallback.models, proxyRes.headers['retry-after']);
+                        if (reserve) {
+                            electron_log_1.default.info('[Proxy] Activating quota reserve after the account pool gave up:', reserve.name);
+                            await runNativeReserve(fallback, res, reserve.name);
+                            return;
+                        }
+                        if (context)
+                            fallback.manager.officialFailure(context);
+                    }
+                    catch (error) {
+                        // Fail closed: a broken reserve must not hide the original quota response.
+                        electron_log_1.default.error('[Proxy] Quota reserve adapter failure', error instanceof Error ? error.name : typeof error);
+                    }
+                }
+                const responseHeaders = forwardingHeaders(proxyRes.headers);
+                responseHeaders['content-length'] = String(original.length);
+                res.writeHead(proxyRes.statusCode || 429, responseHeaders);
+                res.end(original);
             });
             return;
+        }
+        if (fallback && (proxyRes.statusCode || 500) >= 200 && (proxyRes.statusCode || 500) < 300) {
+            let errorSeen = false;
+            let pending = '';
+            const streaming = String(proxyRes.headers['content-type'] || '').includes('text/event-stream');
+            const inspect = (text) => {
+                try {
+                    const payload = JSON.parse(text);
+                    const error = payload?.error || payload?.response?.error;
+                    if (!error || typeof error !== 'object')
+                        return;
+                    errorSeen = true;
+                    const context = fallbackContext(fallback);
+                    if (!context)
+                        return;
+                    // Preserve every emitted byte. The next native inference uses the reserve;
+                    // replaying this partially emitted response could duplicate tool calls.
+                    fallback.manager.activate(context, Number(error.code) || 429, JSON.stringify({ error }), fallback.models);
+                    fallback.manager.officialFailure(context);
+                }
+                catch { /* Opaque/malformed events are forwarded unchanged. */ }
+            };
+            if (!proxyRes.headers['content-encoding'] || proxyRes.headers['content-encoding'] === 'identity') {
+                proxyRes.on('data', (chunk) => {
+                    pending += chunk.toString('utf8');
+                    if (streaming) {
+                        const lines = pending.split('\n');
+                        pending = lines.pop() || '';
+                        for (const line of lines)
+                            if (line.length <= 65536 && line.startsWith('data:'))
+                                inspect(line.slice(5));
+                    }
+                    if (pending.length > 65536)
+                        pending = '';
+                });
+            }
+            proxyRes.once('end', () => {
+                if (pending)
+                    inspect(streaming ? pending.replace(/^data:\s*/, '') : pending);
+                const context = fallbackContext(fallback);
+                if (context && proxyRes.complete && !errorSeen)
+                    fallback.manager.officialSuccess(context);
+            });
         }
         if (nativeSubagent && isGeneration) {
             nativeResponse = proxyRes;
@@ -836,6 +931,11 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
         }
     });
     proxyReq.on('error', (err) => {
+        if (fallback) {
+            const context = fallbackContext(fallback);
+            if (context)
+                fallback.manager.officialFailure(context);
+        }
         electron_log_1.default.error('[Proxy] Google Forwarding Error:', err);
         if (nativeResponse) {
             nativeResponse.destroy(err);
@@ -939,10 +1039,10 @@ function downloadFileContent(url, authHeader) {
     });
 }
 // ─── Custom Model Request Handler ─────────────────────────────────────────
-function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true) {
+function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true, prepared) {
     if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
         return;
-    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope);
+    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope, 'request', prepared);
 }
 function readVarint(buf, offset) {
     let result = 0;
@@ -1453,12 +1553,31 @@ function handleRequest(req, res) {
                         const isStream = req.url.includes('streamGenerateContent') || req.url.includes('alt=sse');
                         // Resolve fileData URIs then route to translator
                         resolveFileData(prepared.body, req.headers, res).then(() => {
-                            handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStream);
+                            handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStream, true, prepared);
                         });
                         return;
                     }
                     // Restore history and expose custom subagent selectors to native parents,
                     // preserving the original placement of Cloud Code envelope metadata.
+                    let fallback;
+                    const fallbackManager = (0, nativeQuotaFallback_1.getNativeFallbackManager)(path.dirname(getCustomModelsPath()));
+                    if (typeof modelName === 'string' && fallbackManager.settings(customModels).enabled) {
+                        fallback = { manager: fallbackManager, body: actualGeminiBody, prepared, models: customModels,
+                            modelName, headers: req.headers, stream: req.url.includes('streamGenerateContent') || req.url.includes('alt=sse') };
+                        const context = fallbackContext(fallback);
+                        const reserve = context && fallbackManager.route(context, customModels);
+                        if (reserve) {
+                            void runNativeReserve(fallback, res, reserve.name).catch(() => {
+                                if (!res.headersSent && !res.destroyed) {
+                                    res.writeHead(502, { 'Content-Type': 'application/json' });
+                                    res.end(JSON.stringify({ error: { message: 'Quota reserve is unavailable. Check the configured model.' } }));
+                                }
+                                else
+                                    res.destroy();
+                            });
+                            return;
+                        }
+                    }
                     const nativeBody = {
                         ...(reqJson.request || reqJson),
                         contents: prepared.body.contents,
@@ -1470,7 +1589,7 @@ function handleRequest(req, res) {
                             context: withTierMap(prepared.context),
                             resolve: (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name,
                         }
-                        : undefined);
+                        : undefined, fallback);
                     return;
                 }
             }
@@ -1511,7 +1630,7 @@ function handleRequest(req, res) {
                     : requestedCustomModel;
                 if (matchedCustomModel) {
                     resolveFileData(prepared.body, req.headers, res).then(() => {
-                        handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStandardStream, false);
+                        handleCustomModelRequest(res, matchedCustomModel, prepared.body, isStandardStream, false, prepared);
                     });
                     return;
                 }
