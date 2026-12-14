@@ -53,7 +53,7 @@ export declare function mergeOrchestratorModelRoles(upstream: unknown, roles: Or
     payload: unknown;
 };
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown>;
+export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[], hiddenNativeIds?: readonly string[]): Record<string, unknown>;
 /** Declare the picker rows whose entries differ only by thinking level, mirroring native `groupedModels`. */
 export declare function withEffortGroups(catalog: Record<string, unknown>, models: CatalogIdentity[]): Record<string, unknown>;
 //# sourceMappingURL=modelCatalog.d.ts.map

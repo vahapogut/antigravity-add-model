@@ -18,6 +18,7 @@ import * as modelIdentity from '../modelIdentity';
 import * as customRequest from '../proxy/customRequest';
 import type { ProxyStartOptions } from '../proxy';
 import { clearOfficialQuota, getOfficialQuota, recordOfficialQuota } from '../proxy/shared';
+import * as addonSettings from '../addonSettings';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -111,6 +112,7 @@ async function fixture(
       removePlaintextBackup: () => false,
     },
     './proxy/loopbackSecurity': loopbackSecurity,
+    './addonSettings': addonSettings,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),

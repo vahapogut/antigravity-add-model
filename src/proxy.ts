@@ -153,6 +153,7 @@ import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
 // Custom request transport and model storage
 import { runCustomModelRequest, getProxyMetrics, stopCustomRequests } from './proxy/customRequest';
 import { readModelConfig, writeJsonAtomic } from './modelStore';
+import { ADDON_SETTINGS_FILE, readAddonSettings } from './addonSettings';
 import { getRequiredProxyPort, listenProxy } from './proxy/listen';
 import { subagentRouting, SubagentRoutingError } from './proxy/subagentRouting';
 import { resolveConfiguredSubagentModel } from './proxy/subagentModels';
@@ -192,6 +193,35 @@ function getCustomModelsPath(): string {
   const geminiDir =
     serviceDataDirectory || path.join(require('electron').app.getPath('home'), '.gemini', 'antigravity');
   return path.join(geminiDir, 'custom_models.json');
+}
+
+function loadAddonSettings() {
+  return readAddonSettings(fs, path.join(path.dirname(getCustomModelsPath()), ADDON_SETTINGS_FILE), (message) =>
+    log.warn(`[Proxy] ${message}`),
+  );
+}
+
+let loggedNativePickerModels = '';
+/** Log the native picker IDs once per change, so users can find IDs for hiddenNativeModels. */
+function logNativePickerModels(upstream: unknown, customIds: ReadonlySet<string>): void {
+  if (!upstream || typeof upstream !== 'object') return;
+  const catalog = upstream as Record<string, unknown>;
+  const sorts = Array.isArray(catalog.agentModelSorts) ? catalog.agentModelSorts : [];
+  const models = catalog.models && typeof catalog.models === 'object' ? (catalog.models as Record<string, unknown>) : {};
+  const ids = new Set<string>();
+  for (const sort of sorts)
+    for (const group of Array.isArray(sort?.groups) ? sort.groups : [])
+      for (const id of Array.isArray(group?.modelIds) ? group.modelIds : [])
+        if (typeof id === 'string' && !customIds.has(id)) ids.add(id);
+  const summary = [...ids]
+    .map((id) => {
+      const label = (models[id] as { displayName?: unknown } | undefined)?.displayName;
+      return typeof label === 'string' && label ? `${id} (${label})` : id;
+    })
+    .join(', ');
+  if (!summary || summary === loggedNativePickerModels) return;
+  loggedNativePickerModels = summary;
+  log.info(`[Proxy] Native picker models: ${summary}`);
 }
 
 function modelIdentities(models: CustomModel[], upstream?: unknown): Map<string, ModelIdentity> {
@@ -257,6 +287,10 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
   const models = loadCustomModels();
   const identities = modelIdentities(models, upstream);
   const labels = catalogDisplayNames(models, upstream);
+  logNativePickerModels(
+    upstream,
+    new Set([...identities.values()].map((identity) => identity.catalogId)),
+  );
   const catalog = mergeCloudCodeCatalog(
     upstream,
     models
@@ -298,6 +332,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
           },
         };
       }),
+    loadAddonSettings().hiddenNativeModels,
   );
   return withEffortGroups(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
 }

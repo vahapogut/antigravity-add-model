@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Hide native models in the picker
+
+- New optional `addon_settings.json` beside `custom_models.json` for settings that apply to the whole addon. Its first setting, `hiddenNativeModels`, removes the listed native model IDs from the model picker, for example models your plan can't use. Their catalog entries and role flags stay, and the proxy logs the native IDs it sees so you can copy them. Nothing changes without the file (#122). See [addon settings](docs/configuration.md#addon-settings).
+
 ### Unreleased — Provider model IDs with spaces
 
 - The model editor refused any **Provider model ID** that contained a space, and showed the same message for an empty field. Some providers use spaces in their model IDs, so these could only be added by editing `custom_models.json` by hand (#129). Such IDs now save and are sent to the provider as entered. The generated saved name replaces the spaces with hyphens, for example `models/ollama/Qwen-3-Coder`. An empty field shows `Enter the provider model ID.`

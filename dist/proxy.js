@@ -90,6 +90,7 @@ const modelIdentity_1 = require("./modelIdentity");
 // Custom request transport and model storage
 const customRequest_1 = require("./proxy/customRequest");
 const modelStore_1 = require("./modelStore");
+const addonSettings_1 = require("./addonSettings");
 const listen_1 = require("./proxy/listen");
 const subagentRouting_1 = require("./proxy/subagentRouting");
 const subagentModels_1 = require("./proxy/subagentModels");
@@ -119,6 +120,34 @@ const cryptoStore = require('./cryptoStore');
 function getCustomModelsPath() {
     const geminiDir = serviceDataDirectory || path.join(require('electron').app.getPath('home'), '.gemini', 'antigravity');
     return path.join(geminiDir, 'custom_models.json');
+}
+function loadAddonSettings() {
+    return (0, addonSettings_1.readAddonSettings)(fs, path.join(path.dirname(getCustomModelsPath()), addonSettings_1.ADDON_SETTINGS_FILE), (message) => electron_log_1.default.warn(`[Proxy] ${message}`));
+}
+let loggedNativePickerModels = '';
+/** Log the native picker IDs once per change, so users can find IDs for hiddenNativeModels. */
+function logNativePickerModels(upstream, customIds) {
+    if (!upstream || typeof upstream !== 'object')
+        return;
+    const catalog = upstream;
+    const sorts = Array.isArray(catalog.agentModelSorts) ? catalog.agentModelSorts : [];
+    const models = catalog.models && typeof catalog.models === 'object' ? catalog.models : {};
+    const ids = new Set();
+    for (const sort of sorts)
+        for (const group of Array.isArray(sort?.groups) ? sort.groups : [])
+            for (const id of Array.isArray(group?.modelIds) ? group.modelIds : [])
+                if (typeof id === 'string' && !customIds.has(id))
+                    ids.add(id);
+    const summary = [...ids]
+        .map((id) => {
+        const label = models[id]?.displayName;
+        return typeof label === 'string' && label ? `${id} (${label})` : id;
+    })
+        .join(', ');
+    if (!summary || summary === loggedNativePickerModels)
+        return;
+    loggedNativePickerModels = summary;
+    electron_log_1.default.info(`[Proxy] Native picker models: ${summary}`);
 }
 function modelIdentities(models, upstream) {
     try {
@@ -168,6 +197,7 @@ function customCloudCodeCatalog(upstream = {}) {
     const models = loadCustomModels();
     const identities = modelIdentities(models, upstream);
     const labels = (0, modelCatalog_1.catalogDisplayNames)(models, upstream);
+    logNativePickerModels(upstream, new Set([...identities.values()].map((identity) => identity.catalogId)));
     const catalog = (0, modelCatalog_1.mergeCloudCodeCatalog)(upstream, models
         .filter((model) => identities.get(model.name)?.placeholderId)
         .map((model) => {
@@ -206,7 +236,7 @@ function customCloudCodeCatalog(upstream = {}) {
                 supportedGenerationMethods: ['generateContent', 'countTokens'],
             },
         };
-    }));
+    }), loadAddonSettings().hiddenNativeModels);
     return (0, modelCatalog_1.withEffortGroups)(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
 }
 function getAdvertisedModelCapabilities(model) {

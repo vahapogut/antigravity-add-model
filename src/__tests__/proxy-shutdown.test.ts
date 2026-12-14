@@ -10,6 +10,7 @@ import ts from 'typescript';
 import type { ProxyStartOptions } from '../proxy';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import * as listener from '../proxy/listen';
+import * as addonSettings from '../addonSettings';
 
 // Run the production listener and shutdown code with real sockets. The model
 // transports are unused: these fixtures simulate a native stream or partial body.
@@ -35,6 +36,7 @@ const dependencies: Record<string, unknown> = {
   './modelStore': {},
   './cryptoStore': {},
   './proxy/loopbackSecurity': loopbackSecurity,
+  './addonSettings': addonSettings,
   './proxy/listen': listener,
 };
 const exported = {} as {
