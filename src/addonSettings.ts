@@ -14,17 +14,24 @@ export interface AddonSettings {
   hiddenNativeModels: string[];
   /** Saved custom model names for native subagent tiers, used only under built-in parents. */
   subagentTierMap: Partial<Record<SubagentTier, string>>;
+  /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
+  modelAliases: Record<string, string>;
+  /** Saved name or `@` alias that takes native generation requests after a Google quota error. */
+  nativeOverflowModel?: string;
 }
+
+/** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
+export const MODEL_ALIAS = /^@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 interface SettingsReader {
   existsSync(path: string): boolean;
   readFileSync(path: string, encoding: 'utf8'): string;
 }
 
-const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap']);
+const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases', 'nativeOverflowModel']);
 
 export function defaultAddonSettings(): AddonSettings {
-  return { hiddenNativeModels: [], subagentTierMap: {} };
+  return { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} };
 }
 
 function modelIds(value: unknown): string[] | undefined {
@@ -76,10 +83,36 @@ export function parseAddonSettings(text: string, warn: (message: string) => void
       }
     } else warn(`subagentTierMap in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
   }
+  if (record.modelAliases !== undefined) {
+    const value = record.modelAliases;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [alias, target] of Object.entries(value as Record<string, unknown>)) {
+        if (!MODEL_ALIAS.test(alias)) {
+          warn(`Ignoring alias "${alias}" in modelAliases; start it with @ and use letters, digits, ".", "_" or "-"`);
+        } else if (
+          typeof target === 'string' &&
+          target.trim() &&
+          !target.trim().startsWith('@') &&
+          target.length <= 256
+        ) {
+          settings.modelAliases[alias] = target.trim();
+        } else {
+          warn(`modelAliases.${alias} must be the saved name of a custom model; ignoring it`);
+        }
+      }
+    } else warn(`modelAliases in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
+  }
+  if (record.nativeOverflowModel !== undefined) {
+    const value = record.nativeOverflowModel;
+    if (typeof value === 'string' && value.trim() && value.length <= 256) settings.nativeOverflowModel = value.trim();
+    else warn(`nativeOverflowModel must be the saved name or @alias of a custom model; ignoring it`);
+  }
   return settings;
 }
 
 /** Read the settings file; a missing or unreadable file yields the defaults. */
+const lastRead = new Map<string, { text: string; settings: AddonSettings }>();
+
 export function readAddonSettings(
   fs: SettingsReader,
   filename: string,
@@ -87,7 +120,13 @@ export function readAddonSettings(
 ): AddonSettings {
   try {
     if (!fs.existsSync(filename)) return defaultAddonSettings();
-    return parseAddonSettings(String(fs.readFileSync(filename, 'utf8')), warn);
+    const text = String(fs.readFileSync(filename, 'utf8'));
+    // The proxy reads the file per request; parse and warn again only after it changed.
+    const cached = lastRead.get(filename);
+    if (cached?.text === text) return cached.settings;
+    const settings = parseAddonSettings(text, warn);
+    lastRead.set(filename, { text, settings });
+    return settings;
   } catch (error) {
     warn(`Could not read ${ADDON_SETTINGS_FILE}: ${error instanceof Error ? error.message : String(error)}`);
     return defaultAddonSettings();

@@ -49,6 +49,17 @@ describe('configured subagent model selection', () => {
     expect(resolveConfiguredSubagentModel(models, 'intelligent')).toBeUndefined();
   });
 
+  it('resolves @ aliases from addon settings and never matches an unknown one by name', () => {
+    const high = { ...model('models/high'), displayName: '@review' };
+    const models = [high, model('models/off', false)];
+    const aliases = { '@review': 'models/high', '@off': 'models/off', '@missing': 'models/none' };
+    expect(resolveConfiguredSubagentModel(models, '@review', aliases)).toBe(high);
+    expect(resolveConfiguredSubagentModel(models, '@review')).toBeUndefined();
+    expect(resolveConfiguredSubagentModel(models, '@off', aliases)).toBeUndefined();
+    expect(resolveConfiguredSubagentModel(models, '@missing', aliases)).toBeUndefined();
+    expect(resolveConfiguredSubagentModel(models, '@toString', aliases)).toBeUndefined();
+  });
+
   it('rejects disabled entries and gives exact saved names priority over another entry alias', () => {
     const first = model('models/first');
     const disabled = model(`models/${localModelSlug(first)}`, false);

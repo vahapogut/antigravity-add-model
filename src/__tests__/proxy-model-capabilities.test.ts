@@ -18,6 +18,7 @@ import { runCustomModelRequest } from '../proxy/customRequest';
 import { stopCleanupInterval } from '../proxy/shared';
 import { allocateModelIdentities, IdentityModel } from '../modelIdentity';
 import * as addonSettings from '../addonSettings';
+import * as diagnosticsModule from '../diagnostics';
 
 const identityDirectories: string[] = [];
 afterAll(() => {
@@ -115,6 +116,7 @@ function requestModels(
     './schemaValidator': { validateCustomModel },
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './diagnostics': diagnosticsModule,
     './proxy/listen': {},
   };
   const module = { exports: {} as { handleRequest: http.RequestListener } };

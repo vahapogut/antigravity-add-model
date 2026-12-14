@@ -23,6 +23,7 @@ import * as nativeSubagentResponse from '../proxy/nativeSubagentResponse';
 import { listenProxy } from '../proxy/listen';
 import type { ProxyStartOptions } from '../proxy';
 import * as addonSettings from '../addonSettings';
+import * as diagnosticsModule from '../diagnostics';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 const compiled = ts.transpileModule(fs.readFileSync('src/proxy.ts', 'utf8'), {
@@ -128,6 +129,7 @@ async function fixture(options: ProxyStartOptions = {}, overrides: Record<string
     './proxy/cloudCodeRouting': {},
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),

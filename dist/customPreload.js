@@ -592,8 +592,10 @@ window.addEventListener('DOMContentLoaded', () => {
         actions.append(button('Cancel', close), button('Delete model', async () => {
             const visibleRows = Array.from(document.querySelectorAll('#agy-custom-models-content [data-model-name]'));
             const deletedIndex = visibleRows.findIndex((row) => row.dataset.modelName === model.name);
-            const adjacentNames = [...visibleRows.slice(deletedIndex + 1), ...visibleRows.slice(0, deletedIndex).reverse()]
-                .map((row) => row.dataset.modelName);
+            const adjacentNames = [
+                ...visibleRows.slice(deletedIndex + 1),
+                ...visibleRows.slice(0, deletedIndex).reverse(),
+            ].map((row) => row.dataset.modelName);
             setStatus(status, 'Deleting model…');
             requireSuccess(await storageAPI.deleteCustomModel(model.name));
             // The user may have closed this dialog while storage was updating.
@@ -602,12 +604,14 @@ window.addEventListener('DOMContentLoaded', () => {
                 close();
             const focusAfterClose = document.activeElement;
             await modelsChanged();
-            if (dialogStillOpen && !document.getElementById('agy-modal-overlay') &&
+            if (dialogStillOpen &&
+                !document.getElementById('agy-modal-overlay') &&
                 (document.activeElement === document.body || document.activeElement === focusAfterClose)) {
                 const remainingRows = Array.from(document.querySelectorAll('#agy-custom-models-content [data-model-name]'));
-                const adjacentRow = adjacentNames.map((name) => remainingRows.find((row) => row.dataset.modelName === name)).find(Boolean);
-                const nextFocus = Array.from(adjacentRow?.querySelectorAll('button') || [])
-                    .find((button) => button.textContent === 'Delete') || document.getElementById('agy-add-model');
+                const adjacentRow = adjacentNames
+                    .map((name) => remainingRows.find((row) => row.dataset.modelName === name))
+                    .find(Boolean);
+                const nextFocus = Array.from(adjacentRow?.querySelectorAll('button') || []).find((button) => button.textContent === 'Delete') || document.getElementById('agy-add-model');
                 nextFocus?.focus({ preventScroll: true });
             }
         }, status, true));
@@ -655,21 +659,37 @@ window.addEventListener('DOMContentLoaded', () => {
         return [...rows.values()];
     }
     function quotaKey(model, account) {
-        return JSON.stringify([model.name, model.apiUrl, model.externalModelName, account.id, account.email, account.clientId, account.project, account.authMode, account.cloudCodeEndpoint]);
+        return JSON.stringify([
+            model.name,
+            model.apiUrl,
+            model.externalModelName,
+            account.id,
+            account.email,
+            account.clientId,
+            account.project,
+            account.authMode,
+            account.cloudCodeEndpoint,
+        ]);
     }
     async function connectFleetAccount(modelName, replaceAccountId) {
         const { body, status, close } = openModal(replaceAccountId ? 'Reconnect Google account' : 'Add Google account');
         body.append(element('p', 'agy-muted', `Complete Google sign-in in your browser. The account is saved to ${modelName}.`));
-        cancelModalOperation = () => { void electron_1.ipcRenderer.invoke('storage:google-login-cancel'); };
+        cancelModalOperation = () => {
+            void electron_1.ipcRenderer.invoke('storage:google-login-cancel');
+        };
         setStatus(status, 'Waiting for Google sign-in…');
         try {
-            const result = await electron_1.ipcRenderer.invoke('storage:google-login', { authMode: 'antigravity' });
+            const result = (await electron_1.ipcRenderer.invoke('storage:google-login', { authMode: 'antigravity' }));
             if (!body.isConnected)
                 return;
             requireSuccess(result);
             if (!result.account)
                 throw new Error('Google did not return an account.');
-            requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-link-account', { modelName, accountId: result.account.id, ...(replaceAccountId ? { replaceAccountId } : {}) }));
+            requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-link-account', {
+                modelName,
+                accountId: result.account.id,
+                ...(replaceAccountId ? { replaceAccountId } : {}),
+            }));
             quotaCache.clear();
             cancelModalOperation = undefined;
             close();
@@ -737,7 +757,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (!selected.size || !Array.isArray(owner.googleAccounts))
                 continue;
             const accounts = owner.googleAccounts;
-            const updated = accounts.map((account) => selected.has(account.id) ? update(account) : account);
+            const updated = accounts.map((account) => (selected.has(account.id) ? update(account) : account));
             const hadEnabled = accounts.some((account) => account.enabled !== false);
             const hasEnabled = updated.some((account) => account.enabled !== false);
             requireSuccess(await storageAPI.saveCustomModel({
@@ -762,7 +782,10 @@ window.addEventListener('DOMContentLoaded', () => {
         body.append(button('Remove from all pools', async () => {
             await runFleetAction(async () => {
                 for (const { owner, account } of members) {
-                    requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-remove-account', { modelName: owner.name, accountId: account.id }));
+                    requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-remove-account', {
+                        modelName: owner.name,
+                        accountId: account.id,
+                    }));
                 }
             });
             close();
@@ -814,7 +837,9 @@ window.addEventListener('DOMContentLoaded', () => {
                 const fraction = bucket.remainingFraction;
                 const known = typeof fraction === 'number' && Number.isFinite(fraction);
                 block.dataset.exhausted = String(known && fraction <= 0);
-                const title = bucket.displayName || { weekly: 'Weekly limit', five_hour: 'Five-hour limit', daily: 'Daily limit' }[bucket.id] || bucket.id;
+                const title = bucket.displayName ||
+                    { weekly: 'Weekly limit', five_hour: 'Five-hour limit', daily: 'Daily limit' }[bucket.id] ||
+                    bucket.id;
                 const heading = element('div', 'agy-quota-heading');
                 heading.append(element('span', 'agy-muted', title), element('span', 'agy-quota-value', known ? `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}% remaining` : 'Remaining quota unknown'));
                 block.append(heading);
@@ -859,7 +884,10 @@ window.addEventListener('DOMContentLoaded', () => {
                 if (!force && Date.now() - (quotaCache.get(key)?.at || 0) < 120000)
                     continue;
                 try {
-                    const result = await electron_1.ipcRenderer.invoke('storage:google-test-account', { modelName: owner.name, accountId: account.id });
+                    const result = (await electron_1.ipcRenderer.invoke('storage:google-test-account', {
+                        modelName: owner.name,
+                        accountId: account.id,
+                    }));
                     requireSuccess(result);
                     if (fleetEpoch === epoch)
                         quotaCache.set(key, { quota: result.quota, at: Date.now() });
@@ -920,7 +948,9 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         if (Array.from(targetPool.options).some((option) => option.value === fleetTargetPool))
             targetPool.value = fleetTargetPool;
-        targetPool.onchange = () => { fleetTargetPool = targetPool.value; };
+        targetPool.onchange = () => {
+            fleetTargetPool = targetPool.value;
+        };
         actions.append(targetPool);
         const add = button('+ Add Account', () => connectFleetAccount(targetPool.value));
         add.id = 'agy-pool-add-account-btn';
@@ -949,12 +979,15 @@ window.addEventListener('DOMContentLoaded', () => {
                         if (model.provider !== 'google-cloudcode')
                             continue;
                         requireSuccess(await storageAPI.saveCustomModel({
-                            ...model, googlePool: { ...(model.googlePool || {}), nativeFailoverEnabled: enabled },
+                            ...model,
+                            googlePool: { ...(model.googlePool || {}), nativeFailoverEnabled: enabled },
                         }));
                     }
                 });
             }
-            catch { /* runFleetAction displays the persisted result and error. */ }
+            catch {
+                /* runFleetAction displays the persisted result and error. */
+            }
         });
         wrap.append(fallback, element('p', 'agy-muted', 'Each model pool keeps its own credentials, project and reported quotas. Preferred accounts are used when eligible; unknown limits are not available credit.'));
         const table = element('table', 'agy-fleet-table');
@@ -968,7 +1001,11 @@ window.addEventListener('DOMContentLoaded', () => {
             const cardHeader = element('div', 'agy-fleet-card-header');
             const identity = element('div');
             identity.append(element('div', 'agy-fleet-label', accountIdentity), element('div', 'agy-muted', `${members.length} model pool${members.length === 1 ? '' : 's'}`));
-            const labels = [...new Set(members.map(({ account }) => account.label?.trim()).filter((label) => !!label && label !== accountIdentity))];
+            const labels = [
+                ...new Set(members
+                    .map(({ account }) => account.label?.trim())
+                    .filter((label) => !!label && label !== accountIdentity)),
+            ];
             if (labels.length)
                 identity.append(element('div', 'agy-muted', labels.join(' · ')));
             const activeCount = members.filter(({ account }) => account.enabled !== false).length;
@@ -989,7 +1026,9 @@ window.addEventListener('DOMContentLoaded', () => {
                 pool.dataset.accountId = account.id;
                 const poolHeading = element('div', 'agy-group-heading');
                 const poolIdentity = element('div');
-                poolIdentity.append(element('h3', '', owner.displayName || owner.name), element('div', 'agy-muted', [owner.name, `Account: ${account.id}`, account.project ? `Project: ${account.project}` : ''].filter(Boolean).join(' · ')));
+                poolIdentity.append(element('h3', '', owner.displayName || owner.name), element('div', 'agy-muted', [owner.name, `Account: ${account.id}`, account.project ? `Project: ${account.project}` : '']
+                    .filter(Boolean)
+                    .join(' · ')));
                 const preferred = owner.googlePool?.preferredAccountId === account.id;
                 const enabled = owner.enabled !== false && account.enabled !== false;
                 poolHeading.append(poolIdentity, element('span', `agy-pool-badge${preferred ? ' agy-pool-preferred' : ''}`, !enabled ? 'Disabled' : preferred ? 'Preferred' : 'Automatic'));
@@ -999,11 +1038,16 @@ window.addEventListener('DOMContentLoaded', () => {
                 const rowActions = element('div', 'agy-actions');
                 const choose = button(preferred ? 'Automatic' : 'Use preferred', async () => {
                     await runFleetAction(async () => {
-                        requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-select-account', { modelName: owner.name, ...(preferred ? {} : { accountId: account.id }) }));
+                        requireSuccess(await electron_1.ipcRenderer.invoke('storage:google-select-account', {
+                            modelName: owner.name,
+                            ...(preferred ? {} : { accountId: account.id }),
+                        }));
                     });
                 });
                 choose.disabled = !enabled;
-                rowActions.append(choose, account.authMode === 'antigravity' ? button('Reconnect', () => connectFleetAccount(owner.name, account.id)) : button('Edit account', () => openModelModal(owner)), button('Remove', () => removeFleetAccount(account, owner.name)));
+                rowActions.append(choose, account.authMode === 'antigravity'
+                    ? button('Reconnect', () => connectFleetAccount(owner.name, account.id))
+                    : button('Edit account', () => openModelModal(owner)), button('Remove', () => removeFleetAccount(account, owner.name)));
                 pool.append(quota, rowActions);
                 pools.append(pool);
             }
@@ -1078,8 +1122,9 @@ window.addEventListener('DOMContentLoaded', () => {
                     const info = element('div', 'agy-row-info');
                     info.append(element('strong', '', model.displayName || model.name), element('div', 'agy-muted', model.externalModelName));
                     if (model.nativePickerAvailable === false)
-                        info.append(element('div', 'agy-muted', typeof model.nativePickerError === 'string' ? model.nativePickerError :
-                            'Not currently available in the native model picker. Direct API access remains available.'));
+                        info.append(element('div', 'agy-muted', typeof model.nativePickerError === 'string'
+                            ? model.nativePickerError
+                            : 'Not currently available in the native model picker. Direct API access remains available.'));
                     const rowStatus = statusNode();
                     info.append(rowStatus);
                     const actions = element('div', 'agy-actions');
@@ -1161,18 +1206,22 @@ window.addEventListener('DOMContentLoaded', () => {
             updateWorkersHint();
             const apiKey = field(body, 'API key', 'agy-api-key', existing?.apiKey === 'none' ? '' : existing?.apiKey || '', 'password');
             apiKey.placeholder = preset().keyRequired ? 'Enter provider API key' : 'Optional for local servers';
-            const opencodeAuth = selectField(body, 'OpenCode authentication', 'agy-opencode-auth', [['auth', 'API key'], ['noAuth', 'Keyless request']], existing?.apiKey && existing.apiKey !== 'none' ? 'auth' : 'noAuth');
+            const opencodeAuth = selectField(body, 'OpenCode authentication', 'agy-opencode-auth', [
+                ['auth', 'API key'],
+                ['noAuth', 'Keyless request'],
+            ], existing?.apiKey && existing.apiKey !== 'none' ? 'auth' : 'noAuth');
             const opencodeHint = element('p', 'agy-muted', 'OpenCode may restrict keyless free models to its own app. If the service rejects this client, add an API key or choose another model/provider.');
             body.append(opencodeHint);
-            const isOpencode = () => ['opencode', 'zen'].includes(provider.value) || (() => {
-                try {
-                    const url = new URL(apiUrl.value);
-                    return url.origin === 'https://opencode.ai' && !/\/(?:zen|inference)\/go\//.test(url.pathname);
-                }
-                catch {
-                    return false;
-                }
-            })();
+            const isOpencode = () => ['opencode', 'zen'].includes(provider.value) ||
+                (() => {
+                    try {
+                        const url = new URL(apiUrl.value);
+                        return url.origin === 'https://opencode.ai' && !/\/(?:zen|inference)\/go\//.test(url.pathname);
+                    }
+                    catch {
+                        return false;
+                    }
+                })();
             const keylessOpencode = () => isOpencode() && opencodeAuth.value === 'noAuth';
             const updateOpencodeAuth = () => {
                 opencodeAuth.closest('label').hidden = !isOpencode();
@@ -1212,7 +1261,10 @@ window.addEventListener('DOMContentLoaded', () => {
             ], initialPool?.strategy || 'least-loaded');
             const poolConcurrency = field(poolGrid, 'Maximum requests per account', 'agy-google-pool-concurrency', String(initialPool?.maxConcurrency || 2), 'number');
             const poolCooldown = field(poolGrid, 'Account cooldown (milliseconds)', 'agy-google-pool-cooldown', String(initialPool?.cooldownMs || 60000), 'number');
-            const nativeFailover = selectField(poolGrid, 'Native Google request fallback', 'agy-google-native-failover', [['false', 'Off'], ['true', 'Use this pool for matching native models']], String(initialPool?.nativeFailoverEnabled === true));
+            const nativeFailover = selectField(poolGrid, 'Native Google request fallback', 'agy-google-native-failover', [
+                ['false', 'Off'],
+                ['true', 'Use this pool for matching native models'],
+            ], String(initialPool?.nativeFailoverEnabled === true));
             googleConfig.append(poolGrid);
             googleConfig.append(element('p', 'agy-muted', 'Optional fallback uses this saved Google account pool only when a native request for the exact provider model fails. It does not change your signed-in IDE account.'));
             const readAccounts = createGoogleAccountPanel(googleConfig, Array.isArray(existing?.googleAccounts) ? existing.googleAccounts : [], existing?.name);
@@ -1341,7 +1393,9 @@ window.addEventListener('DOMContentLoaded', () => {
                             googleProject: googleProject.value.trim(),
                             googlePool: {
                                 ...initialPool,
-                                preferredAccountId: readAccounts().some((account) => account.id === initialPool?.preferredAccountId) ? initialPool?.preferredAccountId : undefined,
+                                preferredAccountId: readAccounts().some((account) => account.id === initialPool?.preferredAccountId)
+                                    ? initialPool?.preferredAccountId
+                                    : undefined,
                                 strategy: poolStrategy.value,
                                 nativeFailoverEnabled: nativeFailover.value === 'true',
                                 maxConcurrency: readNumber(poolConcurrency, 'Account concurrency', 1),
@@ -1389,7 +1443,9 @@ window.addEventListener('DOMContentLoaded', () => {
                     googlePool: provider.value === 'google-cloudcode'
                         ? {
                             ...initialPool,
-                            preferredAccountId: readAccounts().some((account) => account.id === initialPool?.preferredAccountId) ? initialPool?.preferredAccountId : undefined,
+                            preferredAccountId: readAccounts().some((account) => account.id === initialPool?.preferredAccountId)
+                                ? initialPool?.preferredAccountId
+                                : undefined,
                             strategy: poolStrategy.value,
                             nativeFailoverEnabled: nativeFailover.value === 'true',
                             maxConcurrency: readNumber(poolConcurrency, 'Account concurrency', 1),
@@ -1649,13 +1705,21 @@ window.addEventListener('DOMContentLoaded', () => {
                 recent.append(element('p', 'agy-muted', `Recently used: ${snapshot.recentModels.join(' · ')}`));
             list.replaceChildren();
             const query = search.value.trim().toLowerCase();
-            const rows = snapshot.requests.filter((r) => `${r.model} ${r.provider}`.toLowerCase().includes(query));
+            const rows = snapshot.requests.filter((r) => `${r.model} ${r.provider} ${r.overflowFrom || ''} ${r.requestedModel || ''}`.toLowerCase().includes(query));
             if (!rows.length)
                 list.append(element('p', 'agy-muted', 'No matching requests recorded.'));
             for (const r of rows) {
                 const row = element('div', 'agy-row');
                 row.append(element('strong', '', `${r.model} · ${r.provider}`));
                 row.append(element('div', 'agy-muted', `${new Date(r.timestamp).toLocaleTimeString()} · ${r.outcome}${r.status ? ` (HTTP ${r.status})` : ''} · ${r.latencyMs} ms · ${r.kind === 'generation-test' ? 'generation test' : r.stream ? 'streaming' : 'request'}`));
+                if (r.kind === 'native')
+                    row.append(element('div', 'agy-muted', r.route === 'account-pool'
+                        ? 'Native request sent to Google through the account pool'
+                        : 'Native request sent to Google (uses Google quota)'));
+                if (r.requestedModel)
+                    row.append(element('div', 'agy-muted', `Asked for ${r.requestedModel}`));
+                if (r.overflowFrom)
+                    row.append(element('div', 'agy-muted', `Overflow from ${r.overflowFrom} after a Google quota error`));
                 row.append(element('div', 'agy-muted', `Tokens: ${token(r.inputTokens)} input · ${token(r.outputTokens)} output · ${token(r.cachedTokens)} cached`));
                 list.append(row);
             }
@@ -1821,7 +1885,8 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         const menus = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"]'));
         const menu = menus.find((candidate) => {
-            if (!pickerVisible(candidate) || candidate.closest('#agy-modal-overlay, #agy-custom-models-section') ||
+            if (!pickerVisible(candidate) ||
+                candidate.closest('#agy-modal-overlay, #agy-custom-models-section') ||
                 candidate.parentElement?.closest('[role="menu"], [role="listbox"]') ||
                 candidate.matches('[data-radix-menu-sub-content], [data-radix-dropdown-menu-sub-content]'))
                 return false;
@@ -1847,9 +1912,9 @@ window.addEventListener('DOMContentLoaded', () => {
         (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
         box.after(empty);
         const displays = new Map();
-        const items = () => Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
-            .filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-            !node.closest('.agy-model-search-box') && !/^View\s+Usage/i.test(node.textContent?.trim() || ''));
+        const items = () => Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button')).filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
+            !node.closest('.agy-model-search-box') &&
+            !/^View\s+Usage/i.test(node.textContent?.trim() || ''));
         const restore = (node) => {
             const old = displays.get(node);
             if (!old)
@@ -1872,7 +1937,10 @@ window.addEventListener('DOMContentLoaded', () => {
                         matches++;
                 }
                 else if (!displays.has(node)) {
-                    displays.set(node, { value: node.style.getPropertyValue('display'), priority: node.style.getPropertyPriority('display') });
+                    displays.set(node, {
+                        value: node.style.getPropertyValue('display'),
+                        priority: node.style.getPropertyPriority('display'),
+                    });
                     node.style.setProperty('display', 'none', 'important');
                 }
             }
@@ -1894,24 +1962,38 @@ window.addEventListener('DOMContentLoaded', () => {
             }
             else if (event.key === 'Enter' || event.key === 'ArrowDown') {
                 event.preventDefault();
-                const first = items().find((node) => pickerVisible(node) && node.getAttribute('aria-disabled') !== 'true' && !node.disabled);
+                const first = items().find((node) => pickerVisible(node) &&
+                    node.getAttribute('aria-disabled') !== 'true' &&
+                    !node.disabled);
                 if (event.key === 'Enter')
                     first?.click();
                 else
                     first?.focus();
             }
         });
-        pickerSearch = { menu, update, cleanup: () => { for (const node of displays.keys())
-                restore(node); box.remove(); empty.remove(); } };
-        setTimeout(() => { if (box.isConnected && pickerVisible(menu))
-            input.focus(); }, 0);
+        pickerSearch = {
+            menu,
+            update,
+            cleanup: () => {
+                for (const node of displays.keys())
+                    restore(node);
+                box.remove();
+                empty.remove();
+            },
+        };
+        setTimeout(() => {
+            if (box.isConnected && pickerVisible(menu))
+                input.focus();
+        }, 0);
     }
     function setupInjectionObserver() {
         injectCustomModelsSection();
         if (!document.body)
             return;
         checkModelPickerSearch();
-        fleetTimer = setInterval(() => { void refreshFleetQuotas(); }, 30000);
+        fleetTimer = setInterval(() => {
+            void refreshFleetQuotas();
+        }, 30000);
         let pending;
         const observer = new MutationObserver(() => {
             if (pending)
@@ -1959,9 +2041,15 @@ window.addEventListener('DOMContentLoaded', () => {
         if (collection !== undefined && (!collection || typeof collection !== 'object' || Array.isArray(collection)))
             return false;
         const modelsObj = (collection || {});
-        const legacySlug = (model) => 'custom-' + String(model.externalModelName || model.name || '')
-            .replace(/^models\//, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
-        const usedLabels = new Set(Object.values(modelsObj).map((entry) => entry?.displayName).filter((label) => typeof label === 'string'));
+        const legacySlug = (model) => 'custom-' +
+            String(model.externalModelName || model.name || '')
+                .replace(/^models\//, '')
+                .replace(/[^a-zA-Z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .toLowerCase();
+        const usedLabels = new Set(Object.values(modelsObj)
+            .map((entry) => entry?.displayName)
+            .filter((label) => typeof label === 'string'));
         let changed = false;
         for (const model of customModels) {
             if (model.nativePickerAvailable === false)
@@ -1971,25 +2059,32 @@ window.addEventListener('DOMContentLoaded', () => {
             // Compatibility with older IPC: never guess a shared external alias for effort variants.
             if (!authoritative && customModels.filter((other) => legacySlug(other) === slug).length !== 1)
                 continue;
-            const placeholder = authoritative ? model.nativeModelId : 'MODEL_PLACEHOLDER_M' +
-                (400 + hashCodeStr(String(model.displayName || model.name || 'custom-model').toLowerCase()) % 200);
+            const placeholder = authoritative
+                ? model.nativeModelId
+                : 'MODEL_PLACEHOLDER_M' +
+                    (400 + (hashCodeStr(String(model.displayName || model.name || 'custom-model').toLowerCase()) % 200));
             const baseLabel = model.displayName || model.name;
             // The proxy is authoritative. Reinjection must not overwrite its capabilities or add a legacy duplicate.
-            if (Object.prototype.hasOwnProperty.call(modelsObj, slug) || Object.entries(modelsObj).some(([id, entry]) => id.startsWith('custom-') && entry?.model === placeholder && entry.displayName === baseLabel))
+            if (Object.prototype.hasOwnProperty.call(modelsObj, slug) ||
+                Object.entries(modelsObj).some(([id, entry]) => id.startsWith('custom-') && entry?.model === placeholder && entry.displayName === baseLabel))
                 continue;
             let displayName = baseLabel;
-            if (usedLabels.has(displayName) || customModels.filter((entry) => (entry.displayName || entry.name) === baseLabel).length > 1)
+            if (usedLabels.has(displayName) ||
+                customModels.filter((entry) => (entry.displayName || entry.name) === baseLabel).length > 1)
                 displayName = `${baseLabel} (${String(model.name).replace(/^models\//, '')})`;
             let suffix = 2;
             while (usedLabels.has(displayName))
                 displayName = `${baseLabel} (${String(model.name).replace(/^models\//, '')} #${suffix++})`;
             usedLabels.add(displayName);
             modelsObj[slug] = {
-                displayName, recommended: true,
+                displayName,
+                recommended: true,
                 maxTokens: model.nativeContextWindow || model.contextWindow || 1048576,
                 maxOutputTokens: model.nativeMaxOutputTokens || model.maxOutputTokens || 4096,
-                tokenizerType: 'LLAMA_WITH_SPECIAL', model: placeholder,
-                apiProvider: 'API_PROVIDER_GOOGLE_GEMINI', modelProvider: 'MODEL_PROVIDER_GOOGLE',
+                tokenizerType: 'LLAMA_WITH_SPECIAL',
+                model: placeholder,
+                apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+                modelProvider: 'MODEL_PROVIDER_GOOGLE',
                 ...(authoritative && model.nativeModelExperiments ? { modelExperiments: model.nativeModelExperiments } : {}),
             };
             changed = true;

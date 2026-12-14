@@ -152,7 +152,13 @@ function modelList(value, token, cursor = 0) {
     return { name: clean(model.name, token), displayName: clean(model.displayName, token),
       ...(model.description === undefined ? {} : { description: clean(model.description, token) }) };
   });
-  return { mode: MODE, models, ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }) };
+  if (value.aliases !== undefined && (!Array.isArray(value.aliases) || value.aliases.some((alias) =>
+    typeof alias?.name !== 'string' || !/^@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(alias.name) ||
+    typeof alias.target !== 'string' || !alias.target || alias.target.length > 256)))
+    throw fail('Proxy returned an invalid model alias list.');
+  const aliases = (value.aliases || []).map((alias) => ({ name: alias.name, target: clean(alias.target, token) }));
+  return { mode: MODE, models, ...(aliases.length ? { aliases } : {}),
+    ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }) };
 }
 
 function modelResult(value, token) {
@@ -178,7 +184,7 @@ function modelResult(value, token) {
 export const DELEGATION_TOOLS = [
   {
     name: 'list_custom_models',
-    description: 'List one page of up to 100 enabled, saved custom models for independent text-only task delegation. If nextCursor is returned, call again with cursor=nextCursor for the next page. These are not IDE-native subagents. No API credentials are returned.',
+    description: 'List one page of up to 100 enabled, saved custom models for independent text-only task delegation. If nextCursor is returned, call again with cursor=nextCursor for the next page. The first page also lists configured @aliases and the saved model each points to. These are not IDE-native subagents. No API credentials are returned.',
     inputSchema: {
       type: 'object',
       properties: { cursor: { type: 'integer', minimum: 0, description: 'Optional nextCursor returned by the previous page. Omit for the first page.' } },
@@ -188,10 +194,10 @@ export const DELEGATION_TOOLS = [
   },
   {
     name: 'delegate_to_model',
-    description: 'Send one independent text-only task to an enabled, saved custom model. First call list_custom_models and use its exact name. Explicit prompt/context are sent to that model provider and may incur usage charges. This does not open an IDE-native subagent or child window; the child cannot read files, use a terminal, call tools or inherit the IDE conversation. Returns the child text plus finish/truncation metadata. Maximum combined prompt/context: 65536 UTF-8 bytes; timeout: 120 seconds.',
+    description: 'Send one independent text-only task to an enabled, saved custom model. First call list_custom_models and use its exact name or one of its @aliases. Explicit prompt/context are sent to that model provider and may incur usage charges. This does not open an IDE-native subagent or child window; the child cannot read files, use a terminal, call tools or inherit the IDE conversation. Returns the child text plus finish/truncation metadata. Maximum combined prompt/context: 65536 UTF-8 bytes; timeout: 120 seconds.',
     inputSchema: {
       type: 'object', properties: {
-        model: { type: 'string', description: 'Exact saved name returned by list_custom_models.', minLength: 1 },
+        model: { type: 'string', description: 'Exact saved name returned by list_custom_models, or an @alias it lists.', minLength: 1 },
         prompt: { type: 'string', description: 'Independent task for the text-only child model.', minLength: 1, maxLength: 65536 },
         context: { type: 'string', description: 'Optional explicit text context to send with the task.', maxLength: 65536 },
       }, required: ['model', 'prompt'], additionalProperties: false,
