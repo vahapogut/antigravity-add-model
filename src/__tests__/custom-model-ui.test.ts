@@ -504,17 +504,27 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.getModels()[0]).toMatchObject({ contextWindow: 85000, maxOutputTokens: 8192, compactionReasoningEffort: 'low' });
   });
 
-  it.each([
-    ['', 'Enter the provider model ID.'],
-    ['   ', 'Enter the provider model ID.'],
-    ['gpt 4o', 'The provider model ID cannot contain spaces.'],
-  ])('explains why the provider model ID %j cannot be saved', async (value, message) => {
+  it.each(['', '   '])('asks for a provider model ID when the field is %j', async (value) => {
     const f = await fixture(undefined, [model]);
     await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
     f.input('agy-model-id', value);
     await f.click('Save model');
     expect(f.invoke.mock.calls.filter(([channel]) => channel === 'storage:save-custom-model')).toHaveLength(0);
-    expect(f.document.querySelector('[role="dialog"]')!.textContent).toContain(message);
+    expect(f.document.querySelector('[role="dialog"]')!.textContent).toContain('Enter the provider model ID.');
+  });
+
+  it('saves a provider model ID that contains spaces and keeps the generated name to one token', async () => {
+    const f = await fixture();
+    await f.click('Add model');
+    const provider = f.input('agy-provider', 'ollama');
+    provider.dispatchEvent(new f.dom.window.Event('change'));
+    f.input('agy-model-id', ' Qwen 3  Coder ');
+    await f.click('Save model');
+    expect(f.getModels().at(-1)).toMatchObject({
+      name: 'models/ollama/Qwen-3-Coder',
+      externalModelName: 'Qwen 3  Coder',
+      displayName: 'Qwen 3  Coder',
+    });
   });
 
   it.each(['9', '91', '50.5'])('rejects out-of-range or fractional native compaction thresholds: %s', async (value) => {

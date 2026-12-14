@@ -765,6 +765,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (mount) findRefreshButton(mount)?.click();
     restore();
   }
+  // Some providers use spaces in their model IDs (#129). The ID is sent as given;
+  // only the generated saved name replaces whitespace, so it stays one token.
+  function savedNameFor(provider: string, id: string): string {
+    return `models/${provider}/${id.trim().replace(/\s+/g, '-')}`;
+  }
   function uniqueName(base: string): string {
     let name = base,
       index = 2;
@@ -1787,8 +1792,6 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       function modelConfig(id: string, title: string, localName?: string): CustomModelEntry {
         if (!id.trim()) throw new Error('Enter the provider model ID.');
-        if (/\s/.test(id.trim()))
-          throw new Error('The provider model ID cannot contain spaces. Use Display name for a readable name.');
         if (preset().keyRequired && !keylessOpencode() && !apiKey.value.trim() && !workersConnection())
           throw new Error('Enter an API key for this provider.');
         if (provider.value === 'google-cloudcode' && !readAccounts().some((account) => account.enabled !== false))
@@ -1806,7 +1809,7 @@ window.addEventListener('DOMContentLoaded', () => {
         return {
           ...(mode === 'edit' && existing ? existing : {}),
           ...connection(),
-          name: localName || name.value.trim() || uniqueName(`models/${provider.value}/${id}`),
+          name: localName || name.value.trim() || uniqueName(savedNameFor(provider.value, id)),
           provider: provider.value,
           apiUrl: apiUrl.value.trim(),
           apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
@@ -1987,7 +1990,7 @@ window.addEventListener('DOMContentLoaded', () => {
               const config = modelConfig(
                 choice.id,
                 choice.displayName || choice.id,
-                prior?.name || uniqueName(`models/${provider.value}/${choice.id}`),
+                prior?.name || uniqueName(savedNameFor(provider.value, choice.id)),
               );
               // Prefer explicit form overrides; otherwise retain the catalog's advertised limits/capabilities.
               for (const key of ['contextWindow', 'maxOutputTokens', 'supportsVision', 'supportsThinking'] as const) {
