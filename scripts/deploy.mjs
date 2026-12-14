@@ -24,6 +24,7 @@ export const REQUIRED_BUILD_FILES = [
   'customIpc.js',
   'addonSettings.js',
   'modelStore.js',
+  'patchWatch.js',
   'modelManagement.js',
   'modelActions.js',
   'chatContext.js',

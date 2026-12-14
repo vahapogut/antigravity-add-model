@@ -14,6 +14,7 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
   const stop = vi.fn().mockResolvedValue(undefined);
   const setLanguageServerPortResolver = vi.fn();
   const showErrorBox = vi.fn();
+  const startPatchWatch = vi.fn();
   const exported: { install?: (getPort: () => number) => void } = {};
   const dependencies = {
     electron: {
@@ -23,6 +24,7 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
     },
     './customIpc': { registerCustomModelHandlers: register },
     './proxy': { getProxyPort: () => proxyPort, stopProxy: stop, setLanguageServerPortResolver },
+    './patchWatch': { startPatchWatch },
   };
   runInNewContext(compiled, { exports: exported, require: (name) => dependencies[name], URL, console });
   exported.install!(() => lsPort);
@@ -34,6 +36,7 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
     stop,
     setLanguageServerPortResolver,
     showErrorBox,
+    startPatchWatch,
     request(url: string) {
       const callback = vi.fn();
       intercept!({ url }, callback);
@@ -49,6 +52,7 @@ describe('additive desktop integration', () => {
   it('registers only once, redirects local model lists and leaves generation to the LS', async () => {
     const f = await fixture();
     expect(f.register).toHaveBeenCalledTimes(1);
+    expect(f.startPatchWatch).toHaveBeenCalledTimes(1);
     expect(f.setLanguageServerPortResolver).toHaveBeenCalledTimes(1);
     expect(f.setLanguageServerPortResolver.mock.calls[0][0]()).toBe(54321);
     const url = `https://127.0.0.1:54321${route}GetAvailableModels`;

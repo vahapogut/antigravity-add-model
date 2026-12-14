@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Linux package upgrades
+
+- A pacman hook template in `scripts/linux/` re-applies the patch after the Antigravity package is installed or upgraded, and the docs explain how to set it up and how to restart with the same launch flags. On Linux, the addon also shows a notification once when a package upgrade replaced `app.asar` with an unpatched one while Antigravity was running (#115). See [re-apply after a Linux package upgrade](docs/compatibility.md#re-apply-the-patch-after-a-linux-package-upgrade).
+
 ### Unreleased — Native requests in Diagnostics
 
 - Diagnostics now lists native generation requests that the proxy forwards to Google, with the model they asked for and whether they went to Google directly or through the account pool, so you can see which requests used Google quota. Custom model requests that asked for a different model, such as a routed subagent, show the model they asked for (#114).

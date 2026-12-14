@@ -2,6 +2,7 @@
 import { app, dialog, session } from 'electron';
 import { registerCustomModelHandlers } from './customIpc';
 import { getProxyPort, setLanguageServerPortResolver, stopProxy } from './proxy';
+import { startPatchWatch } from './patchWatch';
 
 let installed = false;
 
@@ -14,6 +15,8 @@ export function install(getLanguageServerPort: () => number): void {
   // Registered before the vendor's ready callback, without replacing its startup,
   // updater, WSL integration, certificate policy, or window configuration.
   void app.whenReady().then(() => {
+    // Linux: tell the user when a package upgrade removed the patch under the running app (#115).
+    startPatchWatch();
     session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
       const proxyPort = getProxyPort();
       const lsPort = getLanguageServerPort();

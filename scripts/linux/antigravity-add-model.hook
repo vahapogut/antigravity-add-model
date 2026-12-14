@@ -1,0 +1,25 @@
+# pacman hook template: re-applies the Antigravity custom model patch after the
+# Antigravity package is installed or upgraded. See "Re-apply the patch after a
+# Linux package upgrade" in docs/compatibility.md.
+#
+# 1. Set Target to your Antigravity package name (for example antigravity-bin).
+# 2. Replace /path/to/antigravity-add-model with your checkout, which must be
+#    built (npm ci --ignore-scripts && npm run build), and the --resources path
+#    with your installation's resources directory.
+# 3. Keep ANTIGRAVITY_ADDON_STATE_DIR the same as for your manual sudo runs, so
+#    every run finds the same restore data.
+# 4. Copy the file to /etc/pacman.d/hooks/antigravity-add-model.hook.
+#
+# The hook runs as root after the transaction. It patches the files only; it does
+# not stop or start Antigravity. A failed run does not undo the upgrade.
+
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = antigravity
+
+[Action]
+Description = Re-applying the Antigravity custom model patch...
+When = PostTransaction
+Exec = /usr/bin/env ANTIGRAVITY_ADDON_STATE_DIR=/var/lib/antigravity-add-model /usr/bin/bash /path/to/antigravity-add-model/deploy_linux.sh --resources /opt/antigravity/resources
