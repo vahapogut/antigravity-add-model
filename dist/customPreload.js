@@ -558,6 +558,11 @@ window.addEventListener('DOMContentLoaded', () => {
             findRefreshButton(mount)?.click();
         restore();
     }
+    // Some providers use spaces in their model IDs (#129). The ID is sent as given;
+    // only the generated saved name replaces whitespace, so it stays one token.
+    function savedNameFor(provider, id) {
+        return `models/${provider}/${id.trim().replace(/\s+/g, '-')}`;
+    }
     function uniqueName(base) {
         let name = base, index = 2;
         while (modelList.some((model) => model.name === name))
@@ -1349,8 +1354,6 @@ window.addEventListener('DOMContentLoaded', () => {
             function modelConfig(id, title, localName) {
                 if (!id.trim())
                     throw new Error('Enter the provider model ID.');
-                if (/\s/.test(id.trim()))
-                    throw new Error('The provider model ID cannot contain spaces. Use Display name for a readable name.');
                 if (preset().keyRequired && !keylessOpencode() && !apiKey.value.trim() && !workersConnection())
                     throw new Error('Enter an API key for this provider.');
                 if (provider.value === 'google-cloudcode' && !readAccounts().some((account) => account.enabled !== false))
@@ -1369,7 +1372,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 return {
                     ...(mode === 'edit' && existing ? existing : {}),
                     ...connection(),
-                    name: localName || name.value.trim() || uniqueName(`models/${provider.value}/${id}`),
+                    name: localName || name.value.trim() || uniqueName(savedNameFor(provider.value, id)),
                     provider: provider.value,
                     apiUrl: apiUrl.value.trim(),
                     apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
@@ -1495,7 +1498,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     const prior = modelList.find((model) => model.provider === provider.value &&
                         model.apiUrl === apiUrl.value.trim() &&
                         model.externalModelName === choice.id);
-                    const config = modelConfig(choice.id, choice.displayName || choice.id, prior?.name || uniqueName(`models/${provider.value}/${choice.id}`));
+                    const config = modelConfig(choice.id, choice.displayName || choice.id, prior?.name || uniqueName(savedNameFor(provider.value, choice.id)));
                     // Prefer explicit form overrides; otherwise retain the catalog's advertised limits/capabilities.
                     for (const key of ['contextWindow', 'maxOutputTokens', 'supportsVision', 'supportsThinking']) {
                         if (config[key] === undefined && choice[key] !== undefined)

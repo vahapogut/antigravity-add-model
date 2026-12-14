@@ -2,9 +2,9 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
-### Unreleased — Empty provider model ID
+### Unreleased — Provider model IDs with spaces
 
-- Saving a model with an empty **Provider model ID** showed `Enter a model ID without spaces.`, which pointed at the wrong problem. An empty field now shows `Enter the provider model ID.`, and an ID with a space says so and points to **Display name** for a readable name (#129).
+- The model editor refused any **Provider model ID** that contained a space, and showed the same message for an empty field. Some providers use spaces in their model IDs, so these could only be added by editing `custom_models.json` by hand (#129). Such IDs now save and are sent to the provider as entered. The generated saved name replaces the spaces with hyphens, for example `models/ollama/Qwen-3-Coder`. An empty field shows `Enter the provider model ID.`
 
 ### Unreleased — Native Google generation idle timeout
 
