@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Empty provider model ID
+
+- Saving a model with an empty **Provider model ID** showed `Enter a model ID without spaces.`, which pointed at the wrong problem. An empty field now shows `Enter the provider model ID.`, and an ID with a space says so and points to **Display name** for a readable name (#129).
+
 ### Unreleased — Native Google generation idle timeout
 
 - Official Google model requests forwarded by the addon were closed after 60 seconds without socket activity, producing a local HTTP 504 with `Google API request timed out`. Generation requests now allow ten minutes of inactivity so a thinking model can start or continue a slow response. Metadata requests keep the one-minute limit, and client cancellation still closes the upstream connection.

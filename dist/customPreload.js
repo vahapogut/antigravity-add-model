@@ -1347,8 +1347,10 @@ window.addEventListener('DOMContentLoaded', () => {
                 };
             }
             function modelConfig(id, title, localName) {
-                if (!id.trim() || /\s/.test(id.trim()))
-                    throw new Error('Enter a model ID without spaces.');
+                if (!id.trim())
+                    throw new Error('Enter the provider model ID.');
+                if (/\s/.test(id.trim()))
+                    throw new Error('The provider model ID cannot contain spaces. Use Display name for a readable name.');
                 if (preset().keyRequired && !keylessOpencode() && !apiKey.value.trim() && !workersConnection())
                     throw new Error('Enter an API key for this provider.');
                 if (provider.value === 'google-cloudcode' && !readAccounts().some((account) => account.enabled !== false))
