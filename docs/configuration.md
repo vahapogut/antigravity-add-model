@@ -682,6 +682,31 @@ To see where each alias points, check `main.log`: the proxy logs
 `list_custom_models` also returns the aliases whose target is enabled, with their
 targets.
 
+### Native overflow model
+
+`nativeOverflowModel` names a saved custom model (or an `@` alias) that takes a
+native generation request when Google refuses it for quota:
+
+```json
+{ "nativeOverflowModel": "models/local-large" }
+```
+
+The switch happens only when all of these hold:
+
+- Google answered with HTTP 429 or a `RESOURCE_EXHAUSTED` status. A 403 always
+  reaches Antigravity, because it usually means a permission, project or
+  eligibility problem that switching would hide.
+- The [Native Google request fallback](#google-cloud-code-account-pools) account pool, if one is
+  set up for that model, has tried its accounts and given up.
+- Nothing has reached Antigravity yet, so the reply comes entirely from one model.
+
+The proxy then sends the same request to the overflow model and logs
+`[Proxy] Native overflow: <native model> hit a Google quota error; sending this
+request to <model>.` The Diagnostics entry for that request shows
+**Overflow from &lt;native model&gt;**. The response text is not marked, so nothing
+extra ends up in the conversation history. If the overflow model is missing or
+disabled, Google's quota error reaches Antigravity as before.
+
 ## Credentials and data
 
 Desktop API keys, custom-header values, saved gateway tokens, and Google

@@ -169,7 +169,11 @@ import {
   localFilePath,
 } from './proxy/loopbackSecurity';
 import { forwardNativeGeneration, NativeSubagentRouting } from './proxy/nativeSubagentResponse';
-import { attemptGooglePoolFailover, resolveGoogleFailoverPool } from './proxy/googlePoolFailover';
+import {
+  attemptGooglePoolFailover,
+  isNativeOverflowFailure,
+  resolveGoogleFailoverPool,
+} from './proxy/googlePoolFailover';
 
 let languageServerPortResolver: (() => number | undefined) | undefined;
 let languageServerRoutingEnabled = false;
@@ -812,11 +816,12 @@ function proxyToGoogle(
   res: http.ServerResponse,
   reqBody: Buffer,
   nativeSubagent?: NativeSubagentRouting,
+  overflow?: NativeOverflow,
 ): void {
   const generation = req.url!.includes('generateContent') || req.url!.includes('streamGenerateContent');
   const cloudCode = req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode');
   if (!cloudCodeRouting || !cloudCode || !generation) {
-    forwardToGoogle(req, res, reqBody, nativeSubagent);
+    forwardToGoogle(req, res, reqBody, nativeSubagent, undefined, overflow);
     return;
   }
   const controller = new AbortController();
@@ -825,7 +830,7 @@ function proxyToGoogle(
   void cloudCodeRouting
     .resolveForGeneration(req.headers, reqBody, controller.signal)
     .then((origin) => {
-      if (!res.destroyed && !res.writableEnded) forwardToGoogle(req, res, reqBody, nativeSubagent, origin);
+      if (!res.destroyed && !res.writableEnded) forwardToGoogle(req, res, reqBody, nativeSubagent, origin, overflow);
     })
     .catch(() => {
       if (res.destroyed || res.writableEnded) return;
@@ -846,6 +851,7 @@ function forwardToGoogle(
   reqBody: Buffer,
   nativeSubagent?: NativeSubagentRouting,
   cloudCodeOrigin?: string,
+  overflow?: NativeOverflow,
 ): void {
   const isCloudCodeUrl = req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode');
   const targetUrl = isCloudCodeUrl
@@ -862,12 +868,13 @@ function forwardToGoogle(
   const isGeneration = req.url!.includes('generateContent') || req.url!.includes('streamGenerateContent');
   const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
   const failoverEnabled = isCloudCodeUrl && isGeneration && !!resolveGoogleFailoverPool(loadCustomModels(), reqBody);
+  const overflowEnabled = isGeneration && !!overflow;
 
   if (shouldBufferAndModify) {
     delete headers['accept-encoding'];
   }
   if (nativeSubagent) headers['accept-encoding'] = 'identity';
-  if (failoverEnabled) headers['accept-encoding'] = 'identity';
+  if (failoverEnabled || overflowEnabled) headers['accept-encoding'] = 'identity';
 
   const options: https.RequestOptions = {
     method: req.method,
@@ -886,8 +893,9 @@ function forwardToGoogle(
   };
   const proxyReq = https.request(parsedUrl, options, (proxyRes) => {
     if (
-      failoverEnabled &&
-      (proxyRes.statusCode === 429 || proxyRes.statusCode === 403 || proxyRes.statusCode === 400)
+      (failoverEnabled &&
+        (proxyRes.statusCode === 429 || proxyRes.statusCode === 403 || proxyRes.statusCode === 400)) ||
+      (overflowEnabled && (proxyRes.statusCode === 429 || proxyRes.statusCode === 400))
     ) {
       const chunks: Buffer[] = [];
       let bytes = 0;
@@ -908,24 +916,36 @@ function forwardToGoogle(
       proxyRes.once('end', () => {
         if (interrupted) return;
         const original = Buffer.concat(chunks);
-        void attemptGooglePoolFailover(
-          req,
-          res,
-          reqBody,
-          proxyRes,
-          original.toString('utf8'),
-          {
-            loadCustomModels,
-            forwardingHeaders,
-            trackUpstream,
-            isStopping: () => !!stoppingProxy,
-            log,
-          },
-          nativeSubagent,
-          cloudCodeOrigin || targetUrl,
-        )
+        const errorText = original.toString('utf8');
+        const pooled = failoverEnabled
+          ? attemptGooglePoolFailover(
+              req,
+              res,
+              reqBody,
+              proxyRes,
+              errorText,
+              {
+                loadCustomModels,
+                forwardingHeaders,
+                trackUpstream,
+                isStopping: () => !!stoppingProxy,
+                log,
+              },
+              nativeSubagent,
+              cloudCodeOrigin || targetUrl,
+            )
+          : Promise.resolve(false);
+        void pooled
           .then((handled) => {
             if (handled || stoppingProxy || res.destroyed || res.writableEnded) return;
+            // The account pool gave up (or there is none) and nothing reached Antigravity yet.
+            if (
+              overflowEnabled &&
+              !res.headersSent &&
+              isNativeOverflowFailure(proxyRes.statusCode || 500, errorText) &&
+              overflow!.run()
+            )
+              return;
             const responseHeaders = forwardingHeaders(proxyRes.headers);
             responseHeaders['content-length'] = String(original.length);
             res.writeHead(proxyRes.statusCode || 429, responseHeaders);
@@ -1137,6 +1157,7 @@ function handleCustomModelRequest(
   body: GeminiRequestBody,
   isStream: boolean,
   cloudEnvelope = true,
+  overflowFrom?: string,
 ): void {
   if (res.destroyed || res.writableEnded || rejectDuringShutdown(res)) return;
   void runCustomModelRequest(
@@ -1147,8 +1168,46 @@ function handleCustomModelRequest(
     loadCustomModels(),
     cloudEnvelope,
     'request',
-    loadAddonSettings().modelAliases,
+    { modelAliases: loadAddonSettings().modelAliases, overflowFrom },
   );
+}
+
+/** Sends a native generation request to the overflow model; false leaves Google's error in place. */
+interface NativeOverflow {
+  run(): boolean;
+}
+
+/**
+ * The native overflow for one generation request, or undefined when nativeOverflowModel
+ * is not set (#113). It runs only after a quota error, after the account pool gave up and
+ * before any output reached Antigravity; a missing or disabled model keeps Google's error.
+ */
+function nativeOverflow(
+  customModels: CustomModel[],
+  from: unknown,
+  start: (model: CustomModel, from: string) => void,
+): NativeOverflow | undefined {
+  const settings = loadAddonSettings();
+  const selector = settings.nativeOverflowModel;
+  if (!selector) return undefined;
+  const native = typeof from === 'string' && from ? from.replace(/^models\//, '') : 'native model';
+  return {
+    run() {
+      const model = resolveConfiguredSubagentModel(customModels, selector, settings.modelAliases);
+      if (!model) {
+        log.warn(`[Proxy] Native overflow model ${selector} is missing or disabled; returning Google's quota error.`);
+        return false;
+      }
+      log.info(`[Proxy] Native overflow: ${native} hit a Google quota error; sending this request to ${model.name}.`);
+      try {
+        start(model, native);
+        return true;
+      } catch (error) {
+        log.error('[Proxy] Native overflow failed to start:', error);
+        return false;
+      }
+    },
+  };
 }
 
 // ─── Protobuf Utilities ────────────────────────────────────────────────────
@@ -1738,6 +1797,16 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
                   resolve: resolveSubagent,
                 }
               : undefined,
+            nativeOverflow(customModels, modelName, (model, from) => {
+              const isStream = req.url!.includes('streamGenerateContent') || req.url!.includes('alt=sse');
+              resolveFileData(
+                prepared.body as GeminiRequestBody,
+                req.headers as Record<string, string | string[] | undefined>,
+                res,
+              ).then(() => {
+                handleCustomModelRequest(res, model, prepared.body as GeminiRequestBody, isStream, true, from);
+              });
+            }),
           );
           return;
         }
@@ -1805,6 +1874,15 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
                 resolve: resolveSubagent,
               }
             : undefined,
+          nativeOverflow(customModels, matchedModelName, (model, from) => {
+            resolveFileData(
+              prepared.body as GeminiRequestBody,
+              req.headers as Record<string, string | string[] | undefined>,
+              res,
+            ).then(() => {
+              handleCustomModelRequest(res, model, prepared.body as GeminiRequestBody, isStandardStream, false, from);
+            });
+          }),
         );
         return;
       } catch (e) {

@@ -98,6 +98,18 @@ async function fixture(
           stream: false,
           kind: 'request',
         },
+        {
+          id: 'overflow',
+          timestamp: Date.now(),
+          model: 'models/overflow',
+          provider: 'openai',
+          outcome: 'succeeded',
+          status: 200,
+          latencyMs: 30,
+          stream: true,
+          kind: 'request',
+          overflowFrom: 'gemini-native-pro',
+        },
       ],
     }),
     'storage:clear-diagnostics': () => ({ success: true }),
@@ -391,6 +403,9 @@ describe('custom model settings in the preserved vendor preload', () => {
     await f.click('Diagnostics');
     expect(f.document.getElementById('agy-diagnostics-summary')!.textContent).toContain('Token usage: unknown');
     expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain('<script>bad()</script>');
+    expect(f.document.getElementById('agy-diagnostics-requests')!.textContent).toContain(
+      'Overflow from gemini-native-pro after a Google quota error',
+    );
     expect(f.document.querySelector('#agy-modal-overlay script')).toBeNull();
     const search = f.input('agy-diagnostics-search', 'missing');
     search.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));

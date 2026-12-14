@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Native overflow model
+
+- `nativeOverflowModel` in `addon_settings.json` sends a native generation request to a saved custom model when Google refuses it for quota (HTTP 429 or `RESOURCE_EXHAUSTED`), after the account pool has given up and before any output reached Antigravity. A 403 still reaches Antigravity. The switch is logged and shown in Diagnostics; if the model is missing or disabled, Google's error is returned as before (#113). See [native overflow model](docs/configuration.md#native-overflow-model).
+
 ### Unreleased — Model aliases
 
 - `modelAliases` in `addon_settings.json` gives saved custom models `@` names, such as `@review`, so `GEMINI.md` rules survive renaming or replacing a model. Aliases work in `invoke_subagent` `Model`, in `subagentTierMap` values and in `delegate_to_model`. An unknown alias, or one whose target is missing or disabled, is an error. The proxy logs where each alias points, and `list_custom_models` lists aliases with their targets (#113). See [model aliases](docs/configuration.md#model-aliases).

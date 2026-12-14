@@ -14,7 +14,7 @@ exports.ADDON_SETTINGS_FILE = 'addon_settings.json';
 exports.SUBAGENT_TIERS = ['inherit', 'flash_lite', 'flash', 'pro'];
 /** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
 exports.MODEL_ALIAS = /^@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases']);
+const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases', 'nativeOverflowModel']);
 function defaultAddonSettings() {
     return { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} };
 }
@@ -97,6 +97,13 @@ function parseAddonSettings(text, warn = () => { }) {
         }
         else
             warn(`modelAliases in ${exports.ADDON_SETTINGS_FILE} must be an object; ignoring it`);
+    }
+    if (record.nativeOverflowModel !== undefined) {
+        const value = record.nativeOverflowModel;
+        if (typeof value === 'string' && value.trim() && value.length <= 256)
+            settings.nativeOverflowModel = value.trim();
+        else
+            warn(`nativeOverflowModel must be the saved name or @alias of a custom model; ignoring it`);
     }
     return settings;
 }

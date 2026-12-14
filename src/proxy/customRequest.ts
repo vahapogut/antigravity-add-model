@@ -210,9 +210,15 @@ export async function runCustomModelRequest(
   allModels: CustomModel[],
   cloudEnvelope = true,
   kind: 'request' | 'generation-test' = 'request',
-  modelAliases: Readonly<Record<string, string>> = {},
+  routing: {
+    /** `@` aliases from addon settings for subagent selections. */
+    modelAliases?: Readonly<Record<string, string>>;
+    /** Native model whose quota error sent this request here (native overflow, #113). */
+    overflowFrom?: string;
+  } = {},
 ): Promise<void> {
-  const resolveSubagent = (selector: string) => resolveConfiguredSubagentModel(allModels, selector, modelAliases)?.name;
+  const resolveSubagent = (selector: string) =>
+    resolveConfiguredSubagentModel(allModels, selector, routing.modelAliases)?.name;
   let prepared: ReturnType<typeof subagentRouting.prepareRequest>;
   try {
     prepared = subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
@@ -252,6 +258,7 @@ export async function runCustomModelRequest(
     provider: primary.provider,
     stream: isStream,
     kind,
+    overflowFrom: routing.overflowFrom,
   });
 
   const writeCandidate = (candidate: unknown) => {

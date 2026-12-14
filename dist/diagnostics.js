@@ -86,6 +86,7 @@ function beginDiagnosticRequest(input) {
                 outcome: result.outcome,
                 ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
                 latencyMs: Math.max(0, Date.now() - timestamp),
+                ...(input.overflowFrom ? { overflowFrom: label(input.overflowFrom) } : {}),
                 ...usage,
             });
             requests.length = Math.min(requests.length, MAX_REQUESTS);

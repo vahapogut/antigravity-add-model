@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resolveGoogleFailoverPool = resolveGoogleFailoverPool;
 exports.isGoogleQuotaFailure = isGoogleQuotaFailure;
+exports.isNativeOverflowFailure = isNativeOverflowFailure;
 exports.attemptGooglePoolFailover = attemptGooglePoolFailover;
 const http = __importStar(require("node:http"));
 const https = __importStar(require("node:https"));
@@ -80,6 +81,24 @@ function isGoogleQuotaFailure(status, body) {
             error.details.some((detail) => detail?.['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo' &&
                 typeof detail.reason === 'string' &&
                 /^(?:RATE_LIMIT_EXCEEDED|QUOTA_EXCEEDED|QUOTA_EXHAUSTED|DAILY_LIMIT_EXCEEDED|WEEKLY_LIMIT_EXCEEDED)$/.test(detail.reason)));
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Quota errors that may go to the native overflow model (#113): HTTP 429 or a
+ * RESOURCE_EXHAUSTED status. A 403 always reaches Antigravity, since it usually
+ * means a permission, project or eligibility problem that overflow would hide.
+ */
+function isNativeOverflowFailure(status, body) {
+    if (status === 429)
+        return true;
+    if (status === 403)
+        return false;
+    try {
+        const value = JSON.parse(body);
+        return (value?.error || value)?.status === 'RESOURCE_EXHAUSTED';
     }
     catch {
         return false;

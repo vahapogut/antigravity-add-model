@@ -1,4 +1,6 @@
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
+import { resetGoogleAccountState } from '../googleAccounts';
+import { clearDiagnostics, getDiagnostics } from '../diagnostics';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -101,7 +103,11 @@ async function fixture(models: CustomModel[], fallback: string, addonSettingsVal
     './proxy/customRequest': customRequest,
     './modelStore': { readModelConfig: () => models.map((model) => ({ ...model })) },
     './schemaValidator': { validateCustomModel },
-    './cryptoStore': { decryptModels: (values: CustomModel[]) => values, removePlaintextBackup: () => false },
+    './cryptoStore': {
+      decryptModels: (values: CustomModel[]) => values,
+      decryptString: (value: string) => value,
+      removePlaintextBackup: () => false,
+    },
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
     './proxy/listen': {
@@ -1014,6 +1020,80 @@ describe('built-in parent to custom subagent through native Google HTTP forwardi
     const rejected = await nativeRequest(second, 'cloud-code', false, 'alias-parent-2');
     expect(await rejected.text()).toContain('modelAliases');
     expect(upstream.requests).toHaveLength(1);
+  });
+
+  describe('native overflow model (#113)', () => {
+    const exhausted = JSON.stringify({
+      error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exhausted' },
+    });
+
+    it.each(['cloud-code', 'standard'] as const)(
+      'sends a native %s request to the overflow model after a Google quota error and records it',
+      async (transport) => {
+        clearDiagnostics();
+        const builtin = await nativeFixture({ transport, stream: false, status: 429, wire: exhausted });
+        const upstream = await providerFixture(() => undefined);
+        const proxy = await fixture([model(upstream.url, 'openai', 'overflow')], builtin.url, {
+          modelAliases: { '@spare': 'models/overflow' },
+          nativeOverflowModel: '@spare',
+        });
+        const response = await nativeRequest(proxy, transport, false, 'overflow-parent');
+        expect(response.status).toBe(200);
+        await response.text();
+        expect(builtin.requests).toHaveLength(1);
+        expect(upstream.requests).toHaveLength(1);
+        expect(upstream.requests[0].model).toBe('overflow');
+        expect(getDiagnostics().requests[0]).toMatchObject({
+          model: 'models/overflow',
+          overflowFrom: 'gemini-native-pro',
+        });
+      },
+    );
+
+    it('overflows only after the account pool for the native model gave up', async () => {
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status: 429, wire: exhausted });
+      const upstream = await providerFixture(() => undefined);
+      const pool = {
+        ...model(builtin.url, 'google-cloudcode' as Provider, 'pool'),
+        externalModelName: 'gemini-native-pro',
+        googlePool: { nativeFailoverEnabled: true, maxConcurrency: 1 },
+        googleAccounts: [{ id: 'standby', accessToken: 'token-standby' }],
+        // The fixture's crypto store passes models through unchanged.
+        encryptedGoogleAccounts: true,
+      } as CustomModel;
+      const proxy = await fixture([model(upstream.url, 'openai', 'overflow'), pool], builtin.url, {
+        nativeOverflowModel: 'models/overflow',
+      });
+      try {
+        const response = await nativeRequest(proxy, 'cloud-code', false, 'pool-parent');
+        expect(response.status).toBe(200);
+        await response.text();
+        expect(builtin.requests).toHaveLength(2);
+        expect(upstream.requests).toHaveLength(1);
+      } finally {
+        resetGoogleAccountState();
+      }
+    });
+
+    it.each([
+      ['a 403', 403, exhausted, { nativeOverflowModel: 'models/overflow' }],
+      [
+        'a 400 that is not a quota error',
+        400,
+        '{"error":{"status":"INVALID_ARGUMENT"}}',
+        { nativeOverflowModel: 'models/overflow' },
+      ],
+      ['a missing overflow model', 429, exhausted, { nativeOverflowModel: 'models/removed' }],
+      ['no setting', 429, exhausted, {}],
+    ])("keeps Google's error for %s", async (_label, status, wire, settings) => {
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status, wire });
+      const upstream = await providerFixture(() => undefined);
+      const proxy = await fixture([model(upstream.url, 'openai', 'overflow')], builtin.url, settings);
+      const response = await nativeRequest(proxy, 'cloud-code', false, 'kept-error');
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe(wire);
+      expect(upstream.requests).toHaveLength(0);
+    });
   });
 
   it('rewrites wrapped SSE split inside UTF-8, CRLF delimiters and multiline data fields', async () => {

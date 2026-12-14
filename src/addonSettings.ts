@@ -16,6 +16,8 @@ export interface AddonSettings {
   subagentTierMap: Partial<Record<SubagentTier, string>>;
   /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
   modelAliases: Record<string, string>;
+  /** Saved name or `@` alias that takes native generation requests after a Google quota error. */
+  nativeOverflowModel?: string;
 }
 
 /** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
@@ -26,7 +28,7 @@ interface SettingsReader {
   readFileSync(path: string, encoding: 'utf8'): string;
 }
 
-const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases']);
+const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases', 'nativeOverflowModel']);
 
 export function defaultAddonSettings(): AddonSettings {
   return { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} };
@@ -99,6 +101,11 @@ export function parseAddonSettings(text: string, warn: (message: string) => void
         }
       }
     } else warn(`modelAliases in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
+  }
+  if (record.nativeOverflowModel !== undefined) {
+    const value = record.nativeOverflowModel;
+    if (typeof value === 'string' && value.trim() && value.length <= 256) settings.nativeOverflowModel = value.trim();
+    else warn(`nativeOverflowModel must be the saved name or @alias of a custom model; ignoring it`);
   }
   return settings;
 }

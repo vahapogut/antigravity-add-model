@@ -73,6 +73,13 @@ describe('addon settings file', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('modelAliases.@empty'));
   });
 
+  it('reads the native overflow model and rejects a non-string value', () => {
+    const warn = vi.fn();
+    expect(parseAddonSettings('{"nativeOverflowModel":" @cheap "}', warn).nativeOverflowModel).toBe('@cheap');
+    expect(parseAddonSettings('{"nativeOverflowModel":7}', warn).nativeOverflowModel).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('nativeOverflowModel'));
+  });
+
   it('parses and warns again only after the file changed', () => {
     const warn = vi.fn();
     let text = '{"modelAliases":{"bad":"x"}}';

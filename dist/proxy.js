@@ -661,11 +661,11 @@ function forwardCloudCodeExperiments(req, res, body, targetUrl, roleIds) {
         googleReq.write(body);
     googleReq.end();
 }
-function proxyToGoogle(req, res, reqBody, nativeSubagent) {
+function proxyToGoogle(req, res, reqBody, nativeSubagent, overflow) {
     const generation = req.url.includes('generateContent') || req.url.includes('streamGenerateContent');
     const cloudCode = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     if (!cloudCodeRouting || !cloudCode || !generation) {
-        forwardToGoogle(req, res, reqBody, nativeSubagent);
+        forwardToGoogle(req, res, reqBody, nativeSubagent, undefined, overflow);
         return;
     }
     const controller = new AbortController();
@@ -675,7 +675,7 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent) {
         .resolveForGeneration(req.headers, reqBody, controller.signal)
         .then((origin) => {
         if (!res.destroyed && !res.writableEnded)
-            forwardToGoogle(req, res, reqBody, nativeSubagent, origin);
+            forwardToGoogle(req, res, reqBody, nativeSubagent, origin, overflow);
     })
         .catch(() => {
         if (res.destroyed || res.writableEnded)
@@ -688,7 +688,7 @@ function proxyToGoogle(req, res, reqBody, nativeSubagent) {
     })
         .finally(() => res.off('close', cancel));
 }
-function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
+function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin, overflow) {
     const isCloudCodeUrl = req.url.includes('v1internal') || req.url.includes('daily-cloudcode');
     const targetUrl = isCloudCodeUrl
         ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
@@ -702,12 +702,13 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
     const isGeneration = req.url.includes('generateContent') || req.url.includes('streamGenerateContent');
     const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
     const failoverEnabled = isCloudCodeUrl && isGeneration && !!(0, googlePoolFailover_1.resolveGoogleFailoverPool)(loadCustomModels(), reqBody);
+    const overflowEnabled = isGeneration && !!overflow;
     if (shouldBufferAndModify) {
         delete headers['accept-encoding'];
     }
     if (nativeSubagent)
         headers['accept-encoding'] = 'identity';
-    if (failoverEnabled)
+    if (failoverEnabled || overflowEnabled)
         headers['accept-encoding'] = 'identity';
     const options = {
         method: req.method,
@@ -725,8 +726,9 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
         res.end(JSON.stringify({ error: { message } }));
     };
     const proxyReq = https.request(parsedUrl, options, (proxyRes) => {
-        if (failoverEnabled &&
-            (proxyRes.statusCode === 429 || proxyRes.statusCode === 403 || proxyRes.statusCode === 400)) {
+        if ((failoverEnabled &&
+            (proxyRes.statusCode === 429 || proxyRes.statusCode === 403 || proxyRes.statusCode === 400)) ||
+            (overflowEnabled && (proxyRes.statusCode === 429 || proxyRes.statusCode === 400))) {
             const chunks = [];
             let bytes = 0;
             let interrupted = false;
@@ -750,15 +752,25 @@ function forwardToGoogle(req, res, reqBody, nativeSubagent, cloudCodeOrigin) {
                 if (interrupted)
                     return;
                 const original = Buffer.concat(chunks);
-                void (0, googlePoolFailover_1.attemptGooglePoolFailover)(req, res, reqBody, proxyRes, original.toString('utf8'), {
-                    loadCustomModels,
-                    forwardingHeaders,
-                    trackUpstream,
-                    isStopping: () => !!stoppingProxy,
-                    log: electron_log_1.default,
-                }, nativeSubagent, cloudCodeOrigin || targetUrl)
+                const errorText = original.toString('utf8');
+                const pooled = failoverEnabled
+                    ? (0, googlePoolFailover_1.attemptGooglePoolFailover)(req, res, reqBody, proxyRes, errorText, {
+                        loadCustomModels,
+                        forwardingHeaders,
+                        trackUpstream,
+                        isStopping: () => !!stoppingProxy,
+                        log: electron_log_1.default,
+                    }, nativeSubagent, cloudCodeOrigin || targetUrl)
+                    : Promise.resolve(false);
+                void pooled
                     .then((handled) => {
                     if (handled || stoppingProxy || res.destroyed || res.writableEnded)
+                        return;
+                    // The account pool gave up (or there is none) and nothing reached Antigravity yet.
+                    if (overflowEnabled &&
+                        !res.headersSent &&
+                        (0, googlePoolFailover_1.isNativeOverflowFailure)(proxyRes.statusCode || 500, errorText) &&
+                        overflow.run())
                         return;
                     const responseHeaders = forwardingHeaders(proxyRes.headers);
                     responseHeaders['content-length'] = String(original.length);
@@ -956,10 +968,40 @@ function downloadFileContent(url, authHeader) {
     });
 }
 // ─── Custom Model Request Handler ─────────────────────────────────────────
-function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true) {
+function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true, overflowFrom) {
     if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
         return;
-    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope, 'request', loadAddonSettings().modelAliases);
+    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope, 'request', { modelAliases: loadAddonSettings().modelAliases, overflowFrom });
+}
+/**
+ * The native overflow for one generation request, or undefined when nativeOverflowModel
+ * is not set (#113). It runs only after a quota error, after the account pool gave up and
+ * before any output reached Antigravity; a missing or disabled model keeps Google's error.
+ */
+function nativeOverflow(customModels, from, start) {
+    const settings = loadAddonSettings();
+    const selector = settings.nativeOverflowModel;
+    if (!selector)
+        return undefined;
+    const native = typeof from === 'string' && from ? from.replace(/^models\//, '') : 'native model';
+    return {
+        run() {
+            const model = (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector, settings.modelAliases);
+            if (!model) {
+                electron_log_1.default.warn(`[Proxy] Native overflow model ${selector} is missing or disabled; returning Google's quota error.`);
+                return false;
+            }
+            electron_log_1.default.info(`[Proxy] Native overflow: ${native} hit a Google quota error; sending this request to ${model.name}.`);
+            try {
+                start(model, native);
+                return true;
+            }
+            catch (error) {
+                electron_log_1.default.error('[Proxy] Native overflow failed to start:', error);
+                return false;
+            }
+        },
+    };
 }
 function readVarint(buf, offset) {
     let result = 0;
@@ -1488,7 +1530,12 @@ function handleRequest(req, res) {
                             context: withTierMap(prepared.context),
                             resolve: resolveSubagent,
                         }
-                        : undefined);
+                        : undefined, nativeOverflow(customModels, modelName, (model, from) => {
+                        const isStream = req.url.includes('streamGenerateContent') || req.url.includes('alt=sse');
+                        resolveFileData(prepared.body, req.headers, res).then(() => {
+                            handleCustomModelRequest(res, model, prepared.body, isStream, true, from);
+                        });
+                    }));
                     return;
                 }
             }
@@ -1539,7 +1586,11 @@ function handleRequest(req, res) {
                         context: withTierMap(prepared.context),
                         resolve: resolveSubagent,
                     }
-                    : undefined);
+                    : undefined, nativeOverflow(customModels, matchedModelName, (model, from) => {
+                    resolveFileData(prepared.body, req.headers, res).then(() => {
+                        handleCustomModelRequest(res, model, prepared.body, isStandardStream, false, from);
+                    });
+                }));
                 return;
             }
             catch (e) {

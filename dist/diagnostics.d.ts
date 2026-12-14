@@ -13,12 +13,15 @@ export interface DiagnosticRequest {
     inputTokens?: number;
     outputTokens?: number;
     cachedTokens?: number;
+    /** Native model whose Google quota error sent this request to the overflow model (#113). */
+    overflowFrom?: string;
 }
 export declare function beginDiagnosticRequest(input: {
     model: string;
     provider: string;
     stream: boolean;
     kind?: 'request' | 'generation-test';
+    overflowFrom?: string;
 }): {
     /** Usage belongs to the final attempted provider/model, not a sum of retry billing. */
     resetUsage(): void;
@@ -62,6 +65,8 @@ export declare function getDiagnostics(): {
         inputTokens?: number;
         outputTokens?: number;
         cachedTokens?: number;
+        /** Native model whose Google quota error sent this request to the overflow model (#113). */
+        overflowFrom?: string;
     }[];
 };
 export declare function getRecentModelNames(): string[];

@@ -14,6 +14,8 @@ export interface AddonSettings {
     subagentTierMap: Partial<Record<SubagentTier, string>>;
     /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
     modelAliases: Record<string, string>;
+    /** Saved name or `@` alias that takes native generation requests after a Google quota error. */
+    nativeOverflowModel?: string;
 }
 /** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
 export declare const MODEL_ALIAS: RegExp;

@@ -16,6 +16,8 @@ export interface DiagnosticRequest {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  /** Native model whose Google quota error sent this request to the overflow model (#113). */
+  overflowFrom?: string;
 }
 
 const MAX_REQUESTS = 200;
@@ -37,6 +39,7 @@ export function beginDiagnosticRequest(input: {
   provider: string;
   stream: boolean;
   kind?: 'request' | 'generation-test';
+  overflowFrom?: string;
 }) {
   const timestamp = Date.now();
   const requestEpoch = epoch;
@@ -102,6 +105,7 @@ export function beginDiagnosticRequest(input: {
         outcome: result.outcome,
         ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
         latencyMs: Math.max(0, Date.now() - timestamp),
+        ...(input.overflowFrom ? { overflowFrom: label(input.overflowFrom) } : {}),
         ...usage,
       });
       requests.length = Math.min(requests.length, MAX_REQUESTS);
