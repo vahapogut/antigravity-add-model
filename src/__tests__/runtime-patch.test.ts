@@ -5,8 +5,8 @@ import {
   legacySharedLsDefaults,
   legacySharedLsServer,
   sharedLsDefaults,
-  sharedLsDefaults240,
   sharedLsServer,
+  standalone240LsDefaults,
 } from './fixtures/shared-ls-runtime';
 
 const vendorMain = `
@@ -89,13 +89,11 @@ function serverFixture(source = vendorServer, defaults?: string) {
   > = {};
   const record = vi.fn();
   const startProxy = vi.fn().mockResolvedValue(61001);
-  const process = { env: { HOST_ENV: 'preserved' } };
   const sharedExports = {};
   if (defaults !== undefined) runInNewContext(defaults, { exports: sharedExports });
   runInNewContext(patched, {
     exports,
     record,
-    process,
     require: (name: string) => {
       if (name === './lsDefaults') return sharedExports;
       expect(name).toBe('./modelPatch/proxy');
@@ -106,44 +104,6 @@ function serverFixture(source = vendorServer, defaults?: string) {
 }
 
 describe('vendor runtime adapter', () => {
-  it('accepts the 2.40 optional HTTP port and preserves it for local and WSL launches', async () => {
-    const server = sharedLsServer
-      .replace('httpsServerPort: port,', 'httpsServerPort: 0, httpServerPort: port,')
-      .replace(
-        'const env = { ...loginShellEnv, ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf };',
-        "const env = { ...process.env, ...loginShellEnv };\n    env['ANTIGRAVITY_SERVER_CSRF_TOKEN'] = csrf;",
-      );
-    const f = serverFixture(server, sharedLsDefaults240);
-    for (const options of [{}, { wsl: { distro: 'Ubuntu' } }]) {
-      const result = await f.exports.startLanguageServer(60123, 'csrf', options);
-      expect(result.args[result.args.indexOf('--http_server_port') + 1]).toBe('60123');
-      expect(result.args[result.args.indexOf('--api_server_url') + 1]).toBe(
-        'wsl' in options ? 'https://generativelanguage.googleapis.com' : 'http://localhost:61001',
-      );
-      expect(result.env).toMatchObject({
-        HOST_ENV: 'preserved',
-        VENDOR_ENV: 'preserved',
-        ANTIGRAVITY_SERVER_CSRF_TOKEN: 'csrf',
-      });
-      expect(result.env?.AICODE_ENDPOINT_URL).toBe('wsl' in options ? undefined : 'http://localhost:61001');
-    }
-  });
-
-  it.each([
-    sharedLsDefaults240.replace("'--http_server_port'", "'--api_server_url'"),
-    sharedLsDefaults240.replace('String(opts.httpServerPort)', 'String(opts.csrfToken)'),
-    sharedLsDefaults240.replace('String(opts.httpServerPort)', 'getPort(opts.httpServerPort)'),
-    sharedLsDefaults240.replace('opts.httpServerPort !== undefined', 'opts.csrfToken !== undefined'),
-    sharedLsDefaults240.replace(
-      ': []),\n    ...(opts.csrfToken',
-      ": ['--api_server_url', 'https://other.example']),\n    ...(opts.csrfToken",
-    ),
-  ])('rejects unsafe variations of the optional HTTP port spread', (defaults) => {
-    expect(() => fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults }).plan()).toThrow(
-      'UNSUPPORTED_RUNTIME',
-    );
-  });
-
   it('inspects shared defaults without evaluating vendor code or editing the shared module', () => {
     const defaults = `throw new Error('must not execute');\n${sharedLsDefaults}`;
     const f = fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults });
@@ -176,9 +136,22 @@ describe('vendor runtime adapter', () => {
     expect(result.env).toEqual({
       VENDOR_ENV: 'preserved',
       ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf',
-      AICODE_ENDPOINT_URL: 'http://localhost:61001',
+      AICODE_ENDPOINT_URL: 'http://localhost:61001/aicode',
     });
     expect(result.stdin).toBe('fixture-bridge-token');
+  });
+
+  it('preserves an explicit AICode endpoint and does not change WSL environments', async () => {
+    const explicit = sharedLsServer.replace(
+      '...loginShellEnv, ANTIGRAVITY_SERVER_CSRF_TOKEN:',
+      "...loginShellEnv, AICODE_ENDPOINT_URL: 'https://example.test/existing', ANTIGRAVITY_SERVER_CSRF_TOKEN:",
+    );
+    const configured = await serverFixture(explicit, sharedLsDefaults).exports.startLanguageServer(60123, 'csrf');
+    expect(configured.env?.AICODE_ENDPOINT_URL).toBe('https://example.test/existing');
+    const remote = await serverFixture(sharedLsServer, sharedLsDefaults).exports.startLanguageServer(60123, 'csrf', {
+      wsl: { distro: 'Ubuntu' },
+    });
+    expect(remote.env?.AICODE_ENDPOINT_URL).toBeUndefined();
   });
 
   it('leaves shared vendor endpoints intact for WSL, including after a local launch', async () => {
@@ -195,18 +168,6 @@ describe('vendor runtime adapter', () => {
     );
     expect(result.args).not.toContain('--inference_api_server_url');
     expect(result.args).toContain('--exit_on_stdin_close');
-    expect(result.env?.AICODE_ENDPOINT_URL).toBeUndefined();
-  });
-
-  it('preserves an explicitly configured AICode endpoint', async () => {
-    const source = sharedLsServer.replace(
-      "{ VENDOR_ENV: 'preserved' }",
-      "{ VENDOR_ENV: 'preserved', AICODE_ENDPOINT_URL: 'https://custom-aicode.example' }",
-    );
-    const f = serverFixture(source, sharedLsDefaults);
-    const result = await f.exports.startLanguageServer(60123, 'csrf');
-
-    expect(result.env?.AICODE_ENDPOINT_URL).toBe('https://custom-aicode.example');
   });
 
   // 2.32 and 2.33 pass the CSRF token through baseLsArgs as two plain entries (#56, #57).
@@ -245,6 +206,23 @@ describe('vendor runtime adapter', () => {
   ])('rejects the 2.32/2.33 layout with %s', (_name, defaults) => {
     expect(() =>
       fixture({ 'dist/languageServer.js': legacySharedLsServer, 'dist/lsDefaults.js': defaults }).plan(),
+    ).toThrow(/UNSUPPORTED_RUNTIME/);
+  });
+
+  // Standalone 2.40 adds an optional --http_server_port spread in baseLsArgs.
+  it('accepts the standalone 2.40 shared-defaults layout', () => {
+    const f = fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': standalone240LsDefaults });
+    const plan = f.plan();
+    expect([...plan.keys()]).toEqual(['dist/main.js', 'dist/languageServer.js', 'dist/preload.js']);
+  });
+
+  it.each([
+    ['an HTTP port flag that is really an endpoint', standalone240LsDefaults.replace("'--http_server_port'", "'--api_server_url'")],
+    ['an unwrapped HTTP port value', standalone240LsDefaults.replace('String(opts.httpServerPort)', 'opts.httpServerPort')],
+    ['a renamed HTTP port option', standalone240LsDefaults.replaceAll('opts.httpServerPort', 'opts.otherPort')],
+  ])('rejects the standalone 2.40 layout with %s', (_name, defaults) => {
+    expect(() =>
+      fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults }).plan(),
     ).toThrow(/UNSUPPORTED_RUNTIME/);
   });
 

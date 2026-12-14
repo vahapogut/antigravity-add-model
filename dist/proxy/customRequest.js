@@ -507,8 +507,16 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                                 (chunk.type === 'response.output_text.delta' && chunk.delta) ||
                                 (chunk.type === 'response.reasoning_summary_text.delta' && chunk.delta) ||
                                 (chunk.type === 'response.output_item.done' && chunk.item?.type === 'function_call') ||
-                                chunk.candidates?.[0]?.content?.parts?.length)
+                                chunk.candidates?.[0]?.content?.parts?.length) {
                                 upstreamOutput = true;
+                                // Output is streaming, so this attempt can no longer be retried and a
+                                // total limit would only cut a working answer short. From here the
+                                // idle timeout alone ends a stalled stream.
+                                if (totalTimer) {
+                                    clearTimeout(totalTimer);
+                                    totalTimer = undefined;
+                                }
+                            }
                             if (chunk.type === 'message_stop' ||
                                 chunk.type === 'response.completed' ||
                                 chunk.type === 'response.incomplete' ||

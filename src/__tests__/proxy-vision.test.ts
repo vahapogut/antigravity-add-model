@@ -20,6 +20,7 @@ import * as customRequest from '../proxy/customRequest';
 import * as modelStore from '../modelStore';
 import * as schemaValidator from '../schemaValidator';
 import { listenProxy } from '../proxy/listen';
+import * as addonSettings from '../addonSettings';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -87,6 +88,7 @@ async function fixture(models: CustomModel[]) {
     './schemaValidator': schemaValidator,
     './cryptoStore': { decryptModels: (value: unknown) => value, removePlaintextBackup: () => false },
     './proxy/loopbackSecurity': loopbackSecurity,
+    './addonSettings': addonSettings,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),

@@ -147,7 +147,6 @@ import {
   mergeCloudCodeCatalog,
   mergeAICodeOrchestratorModelRoles,
   mergeOrchestratorModelRoles,
-  type NativeModelRole,
   type OrchestratorRoleIds,
 } from './proxy/modelCatalog';
 import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
@@ -155,8 +154,9 @@ import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
 // Custom request transport and model storage
 import { runCustomModelRequest, getProxyMetrics, stopCustomRequests } from './proxy/customRequest';
 import { readModelConfig, writeJsonAtomic } from './modelStore';
+import { ADDON_SETTINGS_FILE, readAddonSettings } from './addonSettings';
 import { getRequiredProxyPort, listenProxy } from './proxy/listen';
-import { subagentRouting, SubagentRoutingError } from './proxy/subagentRouting';
+import { subagentRouting, SubagentRoutingError, type SubagentRoutingContext } from './proxy/subagentRouting';
 import { resolveConfiguredSubagentModel } from './proxy/subagentModels';
 import {
   authenticatedGoogleFileUrl,
@@ -194,6 +194,42 @@ function getCustomModelsPath(): string {
   const geminiDir =
     serviceDataDirectory || path.join(require('electron').app.getPath('home'), '.gemini', 'antigravity');
   return path.join(geminiDir, 'custom_models.json');
+}
+
+function loadAddonSettings() {
+  return readAddonSettings(fs, path.join(path.dirname(getCustomModelsPath()), ADDON_SETTINGS_FILE), (message) =>
+    log.warn(`[Proxy] ${message}`),
+  );
+}
+
+/** Attach the configured native tier map to a built-in parent's routing context. */
+function withTierMap(context: SubagentRoutingContext): SubagentRoutingContext {
+  const tierMap = loadAddonSettings().subagentTierMap;
+  if (Object.keys(tierMap).length) context.tierMap = tierMap;
+  return context;
+}
+
+let loggedNativePickerModels = '';
+/** Log the native picker IDs once per change, so users can find IDs for hiddenNativeModels. */
+function logNativePickerModels(upstream: unknown, customIds: ReadonlySet<string>): void {
+  if (!upstream || typeof upstream !== 'object') return;
+  const catalog = upstream as Record<string, unknown>;
+  const sorts = Array.isArray(catalog.agentModelSorts) ? catalog.agentModelSorts : [];
+  const models = catalog.models && typeof catalog.models === 'object' ? (catalog.models as Record<string, unknown>) : {};
+  const ids = new Set<string>();
+  for (const sort of sorts)
+    for (const group of Array.isArray(sort?.groups) ? sort.groups : [])
+      for (const id of Array.isArray(group?.modelIds) ? group.modelIds : [])
+        if (typeof id === 'string' && !customIds.has(id)) ids.add(id);
+  const summary = [...ids]
+    .map((id) => {
+      const label = (models[id] as { displayName?: unknown } | undefined)?.displayName;
+      return typeof label === 'string' && label ? `${id} (${label})` : id;
+    })
+    .join(', ');
+  if (!summary || summary === loggedNativePickerModels) return;
+  loggedNativePickerModels = summary;
+  log.info(`[Proxy] Native picker models: ${summary}`);
 }
 
 function modelIdentities(models: CustomModel[], upstream?: unknown): Map<string, ModelIdentity> {
@@ -259,6 +295,10 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
   const models = loadCustomModels();
   const identities = modelIdentities(models, upstream);
   const labels = catalogDisplayNames(models, upstream);
+  logNativePickerModels(
+    upstream,
+    new Set([...identities.values()].map((identity) => identity.catalogId)),
+  );
   const catalog = mergeCloudCodeCatalog(
     upstream,
     models
@@ -300,6 +340,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
           },
         };
       }),
+    loadAddonSettings().hiddenNativeModels,
   );
   return withEffortGroups(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
 }
@@ -628,13 +669,9 @@ function forwardCloudCodeCatalog(
 
 function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
   const models = loadCustomModels();
-  // Every enabled model is listed in both dropdowns by default; a saved `nativeRoles`
-  // narrows the roles and an empty array keeps the model out of both dropdowns.
-  const rolesFor = (model: CustomModel): NativeModelRole[] =>
-    Array.isArray(model.nativeRoles) ? model.nativeRoles : ['orchestrator', 'executor'];
-  // The language server polls listExperiments; when no model is listed, skip the identity
+  // The language server polls listExperiments; without an opted-in model, skip the identity
   // allocation (a file lock and a write) and forward the response untouched.
-  if (!models.some((model) => rolesFor(model).length > 0)) {
+  if (!models.some((model) => Array.isArray(model.nativeRoles) && model.nativeRoles.length > 0)) {
     return { orchestrators: [], executors: [] };
   }
   const identities = modelIdentities(models);
@@ -643,8 +680,8 @@ function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
   const seenOrchestrators = new Set<string>();
   const seenExecutors = new Set<string>();
   for (const model of models) {
-    const roles = rolesFor(model);
-    if (roles.length === 0) continue;
+    const roles = model.nativeRoles;
+    if (!Array.isArray(roles) || roles.length === 0) continue;
     const identity = identities.get(model.name);
     if (!identity?.placeholderId || !identity.catalogId) continue;
     if (roles.includes('orchestrator') && !seenOrchestrators.has(identity.catalogId)) {
@@ -661,24 +698,26 @@ function optedInOrchestratorRoleIds(): OrchestratorRoleIds {
 
 const AICODE_ORIGIN = 'https://aicode.googleapis.com';
 
-/** Apply the saved model roles to every successful experiment refresh. */
-function forwardExperiments(
+/** Forward `/v1internal:listExperiments` and append opted-in catalog IDs to `orchestrator-model-roles` only. */
+function forwardCloudCodeExperiments(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   body: Buffer,
   targetUrl: string,
   roleIds: OrchestratorRoleIds,
-  mergeRoles = mergeOrchestratorModelRoles,
+  aicodeUrl?: URL,
 ): void {
-  const parsedUrl = new URL(req.url!, targetUrl);
+  const parsedUrl = aicodeUrl ?? new URL(req.url!, targetUrl);
   const fwdHeaders = forwardingHeaders(req.headers);
   fwdHeaders['host'] = parsedUrl.host;
   fwdHeaders['content-length'] = String(body.length);
-  if (targetUrl === AICODE_ORIGIN) fwdHeaders['accept-encoding'] = 'identity';
-  else delete fwdHeaders['accept-encoding'];
-  // Upstream validators describe Google's configuration, not the locally merged roles.
-  delete fwdHeaders['if-none-match'];
-  delete fwdHeaders['if-modified-since'];
+  if (aicodeUrl) {
+    fwdHeaders['accept-encoding'] = 'identity';
+    delete fwdHeaders['if-none-match'];
+    delete fwdHeaders['if-modified-since'];
+  } else {
+    delete fwdHeaders['accept-encoding'];
+  }
 
   let responded = false;
   const fail = (status: number, message: string) => {
@@ -727,13 +766,15 @@ function forwardExperiments(
         if (googleRes.statusCode && googleRes.statusCode >= 200 && googleRes.statusCode < 300 && uncompressed) {
           try {
             const parsed = JSON.parse(rawBody.toString('utf8'));
-            const merged = mergeRoles(parsed, roleIds);
+            const merged = (aicodeUrl ? mergeAICodeOrchestratorModelRoles : mergeOrchestratorModelRoles)(parsed, roleIds);
             if (merged.changed) {
               outBody = Buffer.from(JSON.stringify(merged.payload), 'utf8');
               delete resHeaders['content-encoding'];
-              delete resHeaders.etag;
-              delete resHeaders['last-modified'];
-              resHeaders['cache-control'] = 'no-store';
+              if (aicodeUrl) {
+                delete resHeaders.etag;
+                delete resHeaders['last-modified'];
+                resHeaders['cache-control'] = 'no-store';
+              }
               resHeaders['content-length'] = String(outBody.length);
             }
           } catch {
@@ -750,9 +791,6 @@ function forwardExperiments(
     googleReq.destroy();
   });
   googleReq.on('error', (error) => fail(502, error.message));
-  res.once('close', () => {
-    if (!res.writableEnded) googleReq.destroy();
-  });
   trackUpstream(googleReq);
 
   if (body.length > 0) googleReq.write(body);
@@ -797,16 +835,14 @@ function forwardToGoogle(
   res: http.ServerResponse,
   reqBody: Buffer,
   nativeSubagent?: NativeSubagentRouting,
-  upstreamOrigin?: string,
+  cloudCodeOrigin?: string,
+  aicodeUrl?: URL,
 ): void {
-  const isCloudCodeUrl =
-    upstreamOrigin !== AICODE_ORIGIN && (req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode'));
-  const targetUrl =
-    upstreamOrigin ||
-    (isCloudCodeUrl
-      ? cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
-      : 'https://generativelanguage.googleapis.com');
-  const parsedUrl = new URL(req.url!, targetUrl);
+  const isCloudCodeUrl = !aicodeUrl && (req.url!.includes('v1internal') || req.url!.includes('daily-cloudcode'));
+  const targetUrl = isCloudCodeUrl
+    ? cloudCodeOrigin || cloudCodeRouting?.resolve(req.headers) || 'https://daily-cloudcode-pa.googleapis.com'
+    : 'https://generativelanguage.googleapis.com';
+  const parsedUrl = aicodeUrl ?? new URL(req.url!, targetUrl);
 
   const headers = forwardingHeaders(req.headers);
   headers['host'] = parsedUrl.host;
@@ -877,7 +913,7 @@ function forwardToGoogle(
             log,
           },
           nativeSubagent,
-          targetUrl,
+          cloudCodeOrigin || targetUrl,
         )
           .then((handled) => {
             if (handled || stoppingProxy || res.destroyed || res.writableEnded) return;
@@ -985,8 +1021,11 @@ function forwardToGoogle(
     }
     failForwarding(502, 'Proxy forwarding failed: ' + err.message);
   });
-  proxyReq.setTimeout(60_000, () => {
-    log.error('[Proxy] Google proxy request timed out after 60s');
+  // Thinking models can remain silent for longer than a minute. This is a
+  // socket inactivity limit, not a deadline for the complete generation.
+  const idleTimeoutMs = isGeneration ? 600_000 : 60_000;
+  proxyReq.setTimeout(idleTimeoutMs, () => {
+    log.error(`[Proxy] Google proxy request timed out after ${idleTimeoutMs / 1000}s of inactivity`);
     if (nativeResponse) nativeResponse.destroy(new Error('Google API request timed out'));
     else failForwarding(504, 'Google API request timed out');
     proxyReq.destroy();
@@ -1450,24 +1489,21 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
     if (bodyRejected || rejectDuringShutdown(res)) return;
 
     const fullBody = Buffer.concat(bodyChunks);
-
-    // AICode accounts fetch their final role lists here, independently of Cloud Code.
-    if (
-      /^\/(?:v1alpha|v1beta|v1main)[:/]/.test(requestUrl.pathname) &&
-      !/^\/v1beta\/models(?:\/|$)/.test(requestUrl.pathname)
-    ) {
-      if (req.method === 'GET' && requestUrl.pathname === '/v1alpha:fetchConfig') {
+    // Only the explicit local AICode endpoint reaches the AICode upstream.
+    if (requestUrl.pathname.startsWith('/aicode/')) {
+      const upstream = new URL(AICODE_ORIGIN);
+      upstream.pathname = requestUrl.pathname.slice('/aicode'.length);
+      upstream.search = requestUrl.search;
+      if (req.method === 'GET' && upstream.pathname === '/v1alpha:fetchConfig') {
         const roleIds = optedInOrchestratorRoleIds();
         if (roleIds.orchestrators.length || roleIds.executors.length) {
-          log.info('[Proxy] Intercepting AICode fetchConfig for opted-in Orchestrator/Executor roles');
-          forwardExperiments(req, res, fullBody, AICODE_ORIGIN, roleIds, mergeAICodeOrchestratorModelRoles);
+          forwardCloudCodeExperiments(req, res, fullBody, AICODE_ORIGIN, roleIds, upstream);
           return;
         }
       }
-      forwardToGoogle(req, res, fullBody, undefined, AICODE_ORIGIN);
+      forwardToGoogle(req, res, fullBody, undefined, undefined, upstream);
       return;
     }
-
     const bodyStr = fullBody.toString('utf-8');
 
     log.info(`[Proxy] Request: ${req.method} ${req.url}`);
@@ -1509,14 +1545,14 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
       return;
     }
 
-    // 1b. Intercept /v1internal:listExperiments when any enabled model is listed in the role dropdowns
+    // 1b. Intercept /v1internal:listExperiments when at least one enabled model opts into nativeRoles
     if (req.url!.includes('/v1internal:listExperiments')) {
       const roleIds = optedInOrchestratorRoleIds();
       if (roleIds.orchestrators.length > 0 || roleIds.executors.length > 0) {
         log.info('[Proxy] Intercepting listExperiments request for opted-in Orchestrator/Executor roles');
         const routing = cloudCodeRouting;
         if (!routing) {
-          forwardExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
+          forwardCloudCodeExperiments(req, res, fullBody, 'https://daily-cloudcode-pa.googleapis.com', roleIds);
           return;
         }
         const controller = new AbortController();
@@ -1528,7 +1564,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           .then((origin) => {
             res.off('close', cancel);
             if (!res.destroyed && !res.writableEnded) {
-              forwardExperiments(req, res, fullBody, origin, roleIds);
+              forwardCloudCodeExperiments(req, res, fullBody, origin, roleIds);
             }
           });
         return;
@@ -1701,7 +1737,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
             Buffer.from(JSON.stringify(forwarded)),
             hasSubagentTool(actualGeminiBody)
               ? {
-                  context: prepared.context,
+                  context: withTierMap(prepared.context),
                   resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
                 }
               : undefined,
@@ -1771,7 +1807,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           Buffer.from(JSON.stringify({ ...geminiBody, contents: prepared.body.contents, tools: prepared.body.tools })),
           hasSubagentTool(geminiBody)
             ? {
-                context: prepared.context,
+                context: withTierMap(prepared.context),
                 resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
               }
             : undefined,

@@ -22,6 +22,7 @@ export const REQUIRED_BUILD_FILES = [
   'customPreload.js',
   'contextUsagePreload.js',
   'customIpc.js',
+  'addonSettings.js',
   'modelStore.js',
   'modelManagement.js',
   'modelActions.js',

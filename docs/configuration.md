@@ -118,14 +118,14 @@ are supported in configuration but do not have a separate editor control.
 | `apiUrl`, `externalModelName` | HTTP(S) endpoint and exact upstream model ID. Do not embed credentials in URLs. |
 | `apiKey` | Provider key; empty for a local endpoint without authentication. Saved values are masked. |
 | `enabled` | Defaults to enabled; disabled models stay saved but leave the custom picker and fallback chain. |
-| `nativeRoles` | Optional array of `orchestrator` and/or `executor`. Omitted (the default) lists the model in both dropdowns; `[]` keeps it out of both; a non-empty array limits it to those roles. See [Orchestrator and Executor dropdowns](#orchestrator-and-executor-dropdowns). |
+| `nativeRoles` | Optional array of `orchestrator` and/or `executor` (off by default). Opts an enabled model into the native Orchestrator and/or Executor dropdowns on CCPA-routed accounts. See [Orchestrator and Executor dropdowns](#orchestrator-and-executor-dropdowns). |
 | `reasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`; sent for the OpenAI format when configured. Model support varies. |
 | `effortGroup` | Optional `{ id, displayName, suffix, label }`. Entries that share an `id` appear as one picker row with a native **Thinking effort** submenu. See [Effort groups](#effort-groups). |
 | `compactionReasoningEffort` | Optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh` for recognized IDE continuation summaries only. Omit to keep normal model settings. See [compaction effort](#compaction-effort). |
 | `compactionThresholdPercent` | Optional integer `10`–`90` for the native IDE checkpoint threshold. Requires an explicit, accurate `contextWindow`; blank inherits IDE behavior. See [compaction threshold](#compaction-threshold). |
 | `thinkingBudget` | Nonnegative token budget for supported Google/Anthropic requests. For Anthropic, `0` disables thinking; otherwise use at least `1024` and less than the output limit. |
 | `maxOutputTokens`, `contextWindow` | Positive token limits. If both exist, output must be smaller than context. Limits cannot enlarge the upstream model's capacity. |
-| `timeout` | Per-attempt timeout in milliseconds; default `120000`. |
+| `timeout` | Per-attempt limit in milliseconds; default `120000`. A streamed answer must start within it; once output is streaming, only `idleTimeout` ends the stream. A non-streamed answer must arrive within it. |
 | `idleTimeout`, `retryBudgetMs` | JSON/import: idle timeout (default `30000`) and overall retry/fallback time budget. Without an override, the latter is at least `120000` or the configured timeout, whichever is larger. |
 | `maxRetries` | Integer `0`–`5`, default `3`. Time budgets can stop attempts earlier. |
 | `fallbackModels` | Ordered array of up to 20 saved internal names. The editor accepts a comma-separated list. |
@@ -157,15 +157,21 @@ explicitly when migrating a configuration.
 
 ## Orchestrator and Executor dropdowns
 
-Every enabled custom model is listed in Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns for local conversations: adding a model is enough, no extra setting is required. To limit a model to one role or hide it from both, select the desired scope under **Advanced settings → Orchestrator / Executor dropdowns**, or set `nativeRoles` in JSON import:
+Custom models are off by default for Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns. To opt an enabled model in, select the desired role under **Advanced settings → Orchestrator / Executor dropdowns**, or set `nativeRoles` in JSON import:
 
 ```json
 {
-  "nativeRoles": ["orchestrator"]
+  "nativeRoles": ["orchestrator", "executor"]
 }
 ```
 
-An omitted `nativeRoles` means both roles; `[]` keeps the model out of both dropdowns. Restart the desktop app after saving the roles so its language server refreshes the role lists. The local proxy applies the saved roles to Cloud Code `listExperiments` and AICode `fetchConfig` on startup and on subsequent refreshes. It preserves native entries and their order when present and supplies the configured custom entries when the upstream response omits the role flag. An explicitly configured `AICODE_ENDPOINT_URL` takes precedence over the addon's local AICode route.
+When at least one enabled model opts in, the local proxy intercepts `/v1internal:listExperiments` on the existing Cloud Code boundary (using the same account route as `/v1internal:fetchAvailableModels`) and appends only the opted-in models' catalog IDs to the `orchestrator-model-roles` experiment flag without modifying any other flag, ordering, or account routing. When no enabled model opts in, `/v1internal:listExperiments` is forwarded unchanged.
+
+**AICode-routed accounts:** Accounts that Google routes to AICode fetch experiment flags directly from `aicode.googleapis.com` rather than the Cloud Code endpoint, so the native Orchestrator and Executor dropdowns will not list custom models on those accounts.
+
+Status: issue #85 confirmed this on an AICode-routed account (standalone 2.35.0): `nativeRoles` is saved and `listExperiments` is intercepted, but the dropdowns list native models only. The addon does not switch accounts away from AICode and does not intercept `aicode.googleapis.com`, so this will not change.
+
+To check your account, look for `CCPA routed this account to AICode` or `UseAICodeMendel routing switch changed: false -> true` in `language_server.log`. On such an account the custom models can show up in the dropdowns for a moment, until the AICode flags arrive. A choice made in that moment may then not be used (issue #89). The dropdowns have not yet been confirmed on a Cloud Code-routed account; please report the result in issue #75.
 
 ## Effort groups
 
@@ -341,6 +347,11 @@ The native values `inherit`, `flash_lite`, `flash`, and `pro` remain available.
 including a custom model selected for that subagent. Explicit native tiers keep
 Antigravity's own tier selection. Unknown, ambiguous, or disabled custom model
 selections produce an error instead of silently choosing another model.
+
+Under a built-in parent, those native values can be mapped to custom models with
+`subagentTierMap` in [addon settings](#map-native-subagent-tiers-to-custom-models),
+so a child doesn't use Google quota when the parent forgets to name a custom
+model or a built-in command asks for `flash`.
 
 The proxy gives each custom-model spawn its own temporary routing marker. The
 child's first request can select its model before the parent receives the tool
@@ -593,6 +604,56 @@ reasoning models that think before answering; other models stop after replying.
 A reply that contains only reasoning and no answer text still counts as a failure.
 **Test connection** still checks the provider's catalog/authentication without
 requesting generation.
+
+## Addon settings
+
+Settings that apply to the whole addon, not to one model, live in an optional
+`addon_settings.json` beside `custom_models.json` (desktop:
+`~/.gemini/antigravity/addon_settings.json`). Every setting is off when the file
+or the key is missing. The proxy reads the file when it needs a setting, so a
+change applies to the next request without a restart. Invalid values and
+unknown keys are logged as warnings in `main.log` and ignored.
+
+### Hide native models in the picker
+
+`hiddenNativeModels` lists native model IDs to remove from the model picker, for
+example models that your plan cannot use:
+
+```json
+{
+  "hiddenNativeModels": ["NATIVE_MODEL_ID"]
+}
+```
+
+Use the exact IDs, not display names. Each time the native list changes, the
+proxy logs it in `main.log` as `[Proxy] Native picker models: id (Display
+name), ...`. Hiding removes an ID only from the picker groups. Its catalog
+entry and Orchestrator/Executor role flags stay, so an existing conversation
+or role that uses the model keeps working. Custom models are never hidden. Reopen
+the picker, or restart Antigravity if it cached the list, to see the change.
+
+### Map native subagent tiers to custom models
+
+`subagentTierMap` sends a built-in parent's native subagent tiers to saved custom
+models. Keys are `inherit` (also used when `Model` is omitted), `flash_lite`,
+`flash` and `pro`; values are exact saved model names:
+
+```json
+{
+  "subagentTierMap": {
+    "inherit": "models/local-medium",
+    "flash": "models/local-small",
+    "pro": "models/local-large"
+  }
+}
+```
+
+The map applies only while the parent runs on a built-in model. A custom parent
+keeps today's behavior: `inherit` follows the parent and explicit tiers stay
+native. Tiers without an entry stay native. A mapped child is routed like an
+explicit custom selection, including the output-limit cap for children of built-in
+parents, and the parent's history keeps the tier it asked for. A missing or
+disabled target is an error, as for an explicit selection.
 
 ## Credentials and data
 

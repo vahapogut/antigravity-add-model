@@ -44,21 +44,21 @@ export interface OrchestratorRoleIds {
     orchestrators: string[];
     executors: string[];
 }
-/** AICode's fetchConfig wraps the same flags in an experiment config. */
+/** AICode wraps the same role flag in its experiment configuration. */
 export declare function mergeAICodeOrchestratorModelRoles(upstream: unknown, roles: OrchestratorRoleIds): {
     changed: boolean;
     payload: unknown;
 };
 /**
- * Advertise local roles on every successful experiment refresh. If the server
- * omits the role flag, supply it from saved models so the picker still has them.
+ * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
+ * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
  */
 export declare function mergeOrchestratorModelRoles(upstream: unknown, roles: OrchestratorRoleIds): {
     changed: boolean;
     payload: unknown;
 };
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown>;
+export declare function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[], hiddenNativeIds?: readonly string[]): Record<string, unknown>;
 /** Declare the picker rows whose entries differ only by thinking level, mirroring native `groupedModels`. */
 export declare function withEffortGroups(catalog: Record<string, unknown>, models: CatalogIdentity[]): Record<string, unknown>;
 //# sourceMappingURL=modelCatalog.d.ts.map

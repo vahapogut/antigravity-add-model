@@ -6,7 +6,7 @@ import * as zlib from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { mergeAICodeOrchestratorModelRoles, mergeOrchestratorModelRoles } from '../proxy/modelCatalog';
+import { mergeOrchestratorModelRoles } from '../proxy/modelCatalog';
 import * as modelCatalog from '../proxy/modelCatalog';
 import * as modelUtils from '../proxy/modelUtils';
 import * as modelIdentity from '../modelIdentity';
@@ -21,6 +21,7 @@ import * as subagentRoutingModule from '../proxy/subagentRouting';
 import * as subagentModels from '../proxy/subagentModels';
 import * as nativeSubagentResponse from '../proxy/nativeSubagentResponse';
 import type { ProxyStartOptions } from '../proxy';
+import * as addonSettings from '../addonSettings';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -119,6 +120,7 @@ async function proxyFixture(
       removePlaintextBackup: () => false,
     },
     './proxy/loopbackSecurity': loopbackSecurity,
+    './addonSettings': addonSettings,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),
@@ -173,64 +175,6 @@ function post(url: string, body = '{}') {
     request.end(body);
   });
 }
-
-it('keeps configured roles in AICode fetchConfig across startup and periodic refreshes', async () => {
-  const nativeRoles = { orchestrators: ['gemini-4-neon'], executors: ['gemini-4-hydrogen'] };
-  const unrelatedFlag = { name: 'other', boolValue: true };
-  const lastModified = 'Tue, 01 Dec 2026 00:00:00 GMT';
-  let poll = 0;
-  const upstream = await serve((req, res) => {
-    if (req.headers['if-none-match'] || req.headers['if-modified-since']) {
-      res.writeHead(304).end();
-      return;
-    }
-    const flags: { name: string; boolValue?: boolean; stringValue?: string }[] = [unrelatedFlag];
-    if (++poll === 1) {
-      flags.push({ name: 'orchestrator-model-roles', stringValue: JSON.stringify(nativeRoles) });
-    }
-    res.writeHead(200, { 'content-type': 'application/json', etag: '"google-config"', 'last-modified': lastModified });
-    res.end(JSON.stringify({ experimentConfig: { experimentFlags: flags } }));
-  });
-  const proxy = await proxyFixture(upstream, [
-    {
-      name: 'models/test-role',
-      displayName: 'Test role',
-      externalModelName: 'test-role',
-      provider: 'custom',
-      apiFormat: 'openai',
-      apiUrl: 'https://example.com/v1',
-      nativeRoles: ['executor'],
-    },
-    {
-      name: 'models/auto-role',
-      displayName: 'Auto role',
-      externalModelName: 'auto-role',
-      provider: 'custom',
-      apiFormat: 'openai',
-      apiUrl: 'https://example.com/v1',
-    },
-  ]);
-
-  for (const native of [nativeRoles, { orchestrators: [], executors: [] }]) {
-    const response = await fetch(`${proxy.url}/v1alpha:fetchConfig`, {
-      headers: { 'if-none-match': '"google-config"', 'if-modified-since': lastModified },
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(response.headers.has('etag')).toBe(false);
-    expect(response.headers.has('last-modified')).toBe(false);
-    const { experimentConfig } = await response.json();
-    expect(experimentConfig.experimentFlags[0]).toEqual(unrelatedFlag);
-    expect(JSON.parse(experimentConfig.experimentFlags[1].stringValue)).toEqual({
-      orchestrators: [...native.orchestrators, 'custom-auto-role'],
-      executors: [...native.executors, 'custom-test-role', 'custom-auto-role'],
-    });
-  }
-  expect(proxy.forwarded.map(({ target }) => target)).toEqual([
-    'https://aicode.googleapis.com/v1alpha:fetchConfig',
-    'https://aicode.googleapis.com/v1alpha:fetchConfig',
-  ]);
-});
 
 describe('mergeOrchestratorModelRoles', () => {
   const sampleResponse = () => ({
@@ -299,27 +243,6 @@ describe('mergeOrchestratorModelRoles', () => {
     });
   });
 
-  it('merges AICode roles without changing other experiment flags or config fields', () => {
-    const { flags, experimentIds } = sampleResponse();
-    const upstream = { experimentConfig: { experimentFlags: flags, experimentIds }, licenses: [] };
-    const roles = { orchestrators: ['custom-planner'], executors: ['custom-worker'] };
-    const merged = mergeAICodeOrchestratorModelRoles(upstream, roles);
-    const config = (merged.payload as typeof upstream).experimentConfig;
-
-    expect(merged.changed).toBe(true);
-    expect(config.experimentIds).toBe(experimentIds);
-    expect(config.experimentFlags[0]).toBe(flags[0]);
-    expect(config.experimentFlags[2]).toBe(flags[2]);
-    expect(JSON.parse(config.experimentFlags[1].stringValue!)).toEqual({
-      orchestrators: ['gemini-4-neon', 'claude-opus-5-5', 'custom-planner'],
-      executors: ['gemini-4-hydrogen', 'custom-worker'],
-    });
-    expect(mergeAICodeOrchestratorModelRoles(merged.payload, roles)).toEqual({
-      changed: false,
-      payload: merged.payload,
-    });
-  });
-
   it('adds no duplicates and never reorders or removes existing entries', () => {
     const upstream = sampleResponse();
     const alreadyPresent = mergeOrchestratorModelRoles(upstream, {
@@ -339,31 +262,25 @@ describe('mergeOrchestratorModelRoles', () => {
     expect(parsed.executors).toEqual(['gemini-4-hydrogen', 'custom-exec']);
   });
 
-  it('leaves responses with an unexpected shape unchanged', () => {
+  it('leaves response unchanged when flag is missing, malformed, or response has unexpected shape', () => {
     const roles = { orchestrators: ['custom-a'], executors: ['custom-b'] };
-    for (const payload of [null, [], { flags: 'not-an-array' }]) {
+    const cases: unknown[] = [
+      null,
+      [],
+      {},
+      { flags: 'not-an-array' },
+      { flags: [{ name: 'other-flag', stringValue: '{}' }] },
+      { flags: [{ name: 'orchestrator-model-roles', boolValue: true }] },
+      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{not-valid-json' }] },
+      { flags: [{ name: 'orchestrator-model-roles', stringValue: '[]' }] },
+      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{"orchestrators":["a"]}' }] },
+      { flags: [{ name: 'orchestrator-model-roles', stringValue: '{"orchestrators":"a","executors":[]}' }] },
+    ];
+    for (const payload of cases) {
       const result = mergeOrchestratorModelRoles(payload, roles);
       expect(result.changed).toBe(false);
       expect(result.payload).toBe(payload);
     }
-  });
-
-  it('keeps valid native roles if the other list is missing from the flag', () => {
-    const upstream = {
-      experiment_config: {
-        experiment_flags: [{ name: 'orchestrator-model-roles', string_value: '{"orchestrators":["native"]}' }],
-      },
-    };
-    const merged = mergeAICodeOrchestratorModelRoles(upstream, {
-      orchestrators: ['custom-a'],
-      executors: ['custom-b'],
-    });
-    const [flag] = (merged.payload as typeof upstream).experiment_config.experiment_flags;
-    expect(merged.changed).toBe(true);
-    expect(JSON.parse(flag.string_value)).toEqual({
-      orchestrators: ['native', 'custom-a'],
-      executors: ['custom-b'],
-    });
   });
 });
 
@@ -389,7 +306,7 @@ describe('nativeRoles schema validation and JSON import', () => {
     expect(validateCustomModel({ ...baseModel, nativeRoles: 'orchestrator' }).valid).toBe(false);
   });
 
-  it('preserves nativeRoles through JSON import, including the explicit empty opt-out', () => {
+  it('preserves nativeRoles through JSON import and drops empty arrays on save', () => {
     const dir = makeTempDir();
     const store = new ModelStore(path.join(dir, 'custom_models.json'), codec);
     store.import(
@@ -404,7 +321,7 @@ describe('nativeRoles schema validation and JSON import', () => {
     const saved = store.read();
     expect(saved.find((m) => m.name === 'models/orch')?.nativeRoles).toEqual(['orchestrator']);
     expect(saved.find((m) => m.name === 'models/both')?.nativeRoles).toEqual(['orchestrator', 'executor']);
-    expect(saved.find((m) => m.name === 'models/none')?.nativeRoles).toEqual([]);
+    expect(saved.find((m) => m.name === 'models/none')).not.toHaveProperty('nativeRoles');
   });
 });
 
@@ -425,7 +342,59 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     ...extra,
   });
 
-  it('forwards /v1internal:listExperiments untouched when every enabled model opts out', async () => {
+  it('isolates the AICode prefix from ordinary Gemini requests and preserves query parameters', async () => {
+    const upstream = await serve((req, res) => {
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ path: req.url }));
+    });
+    const proxy = await proxyFixture(upstream, []);
+    await post(`${proxy.url}/aicode/v1alpha:other?version=1`);
+    await post(`${proxy.url}/v1beta/cachedContents`);
+    await post(`${proxy.url}/v1beta/files`);
+    expect(proxy.forwarded.map((entry) => entry.target)).toEqual([
+      'https://aicode.googleapis.com/v1alpha:other?version=1',
+      'https://generativelanguage.googleapis.com/v1beta/cachedContents',
+      'https://generativelanguage.googleapis.com/v1beta/files',
+    ]);
+  });
+
+  it('merges only opted-in AICode roles and passes unexpected flags through unchanged', async () => {
+    const ok = {
+      experiment_config: {
+        experiment_flags: [
+          { name: 'unrelated', bool_value: true },
+          { name: 'orchestrator-model-roles', string_value: '{"orchestrators":["native"],"executors":["native"]}' },
+        ],
+      },
+    };
+    const missing = { experimentConfig: { experimentFlags: [{ name: 'unrelated' }] } };
+    const broken = { experimentConfig: { experimentFlags: [{ name: 'orchestrator-model-roles', stringValue: 'bad' }] } };
+    const upstream = await serve((req, res) => {
+      const payload = req.url?.endsWith('missing') ? missing : req.url?.endsWith('broken') ? broken : ok;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    });
+    const ordinary = makeModel('models/ordinary', 'ordinary');
+    const configUrl = '/aicode/v1alpha:fetchConfig';
+    const without = await proxyFixture(upstream, [ordinary]);
+    expect(await (await fetch(without.url + configUrl)).json()).toEqual(ok);
+    const withOptIn = await proxyFixture(upstream, [
+      ordinary,
+      makeModel('models/local-orchestrator', 'local-orchestrator', { nativeRoles: ['orchestrator'] }),
+    ]);
+    const body = await (await fetch(withOptIn.url + configUrl)).json();
+    const flags = body.experiment_config.experiment_flags;
+    expect(flags[0]).toEqual(ok.experiment_config.experiment_flags[0]);
+    const roles = JSON.parse(flags[1].string_value);
+    expect(roles.orchestrators).toHaveLength(2);
+    expect(roles.orchestrators[0]).toBe('native');
+    expect(roles.executors).toEqual(['native']);
+    expect(await (await fetch(withOptIn.url + configUrl + '?case=missing')).text()).toBe(JSON.stringify(missing));
+    expect(await (await fetch(withOptIn.url + configUrl + '?case=broken')).text()).toBe(JSON.stringify(broken));
+  });
+
+  it('forwards /v1internal:listExperiments untouched when no enabled model opts in', async () => {
     const rawUpstream = JSON.stringify({
       flags: [
         {
@@ -443,7 +412,7 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
       });
     });
     const proxy = await proxyFixture(upstream, [
-      makeModel('models/ordinary', 'ordinary-model', { nativeRoles: [] }),
+      makeModel('models/ordinary', 'ordinary-model'),
       makeModel('models/disabled-opted', 'disabled-model', {
         enabled: false,
         nativeRoles: ['orchestrator', 'executor'],
@@ -455,9 +424,9 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     expect(result.body.toString('utf8')).toBe(rawUpstream);
   });
 
-  // The language server polls listExperiments. With every model opted out the proxy must not
+  // The language server polls listExperiments. Without an opted-in model the proxy must not
   // allocate native identities (a file lock and a write) on every poll.
-  it('does not allocate model identities for listExperiments when every enabled model opts out', async () => {
+  it('does not allocate model identities for listExperiments when no enabled model opts in', async () => {
     const upstream = await serve((req, res) => {
       req.resume();
       req.on('end', () => {
@@ -465,14 +434,14 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
         res.end(JSON.stringify({ flags: [] }));
       });
     });
-    const proxy = await proxyFixture(upstream, [makeModel('models/ordinary', 'ordinary-model', { nativeRoles: [] })]);
+    const proxy = await proxyFixture(upstream, [makeModel('models/ordinary', 'ordinary-model')]);
     for (let poll = 0; poll < 3; poll++) {
       expect((await post(`${proxy.url}/v1internal:listExperiments`)).status).toBe(200);
     }
     expect(fs.readdirSync(proxy.directory).filter((name) => name.startsWith('custom_model_identities'))).toEqual([]);
   });
 
-  it('appends exact catalog IDs for explicit roles, the automatic default, and opt-outs on the same cloudCodeRouting route', async () => {
+  it('appends exact catalog IDs for opted-in roles only on the same cloudCodeRouting route', async () => {
     const upstreamExperiments = {
       experimentIds: ['9001'],
       flags: [
@@ -505,8 +474,7 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
         makeModel('models/orch-only', 'planner-alpha', { nativeRoles: ['orchestrator'] }),
         makeModel('models/exec-only', 'worker-beta', { nativeRoles: ['executor'] }),
         makeModel('models/both-roles', 'dual-gamma', { nativeRoles: ['orchestrator', 'executor'] }),
-        makeModel('models/opted-out', 'plain-delta', { nativeRoles: [] }),
-        makeModel('models/auto-both', 'auto-zeta'),
+        makeModel('models/default-off', 'plain-delta'),
         makeModel('models/disabled-dual', 'disabled-eps', {
           enabled: false,
           nativeRoles: ['orchestrator', 'executor'],
@@ -550,17 +518,11 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
       'claude-opus-5-5',
       'custom-planner-alpha',
       'custom-dual-gamma',
-      'custom-auto-zeta',
     ]);
-    expect(roles.executors).toEqual([
-      'gemini-4-hydrogen',
-      'custom-worker-beta',
-      'custom-dual-gamma',
-      'custom-auto-zeta',
-    ]);
+    expect(roles.executors).toEqual(['gemini-4-hydrogen', 'custom-worker-beta', 'custom-dual-gamma']);
 
     // Every appended ID matches what fetchAvailableModels advertises.
-    for (const id of ['custom-planner-alpha', 'custom-worker-beta', 'custom-dual-gamma', 'custom-auto-zeta']) {
+    for (const id of ['custom-planner-alpha', 'custom-worker-beta', 'custom-dual-gamma']) {
       expect(catalogModels).toContain(id);
     }
     expect(roles.orchestrators).not.toContain('custom-worker-beta');
@@ -571,11 +533,10 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     expect(roles.executors).not.toContain('custom-disabled-eps');
   });
 
-  it('repairs omitted or invalid role flags and keeps upstream errors intact', async () => {
+  it('passes missing flag, malformed JSON, and non-200 responses through unchanged', async () => {
     const responses = [
-      { status: 200, body: '{}' },
+      { status: 200, body: '{"flags":[{"name":"other","boolValue":true}]}' },
       { status: 200, body: '{"flags":[{"name":"orchestrator-model-roles","stringValue":"{broken"}]}' },
-      { status: 200, body: '{"flags":[{"name":"orchestrator-model-roles","boolValue":true}]}' },
       { status: 403, body: '{"error":{"status":"PERMISSION_DENIED"}}' },
     ];
     let index = 0;
@@ -591,20 +552,10 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
       makeModel('models/orch', 'planner-alpha', { nativeRoles: ['orchestrator'] }),
     ]);
 
-    for (const { status, body } of responses) {
+    for (const expected of responses) {
       const result = await post(`${proxy.url}/v1internal:listExperiments`);
-      expect(result.status).toBe(status);
-      if (status === 403) {
-        expect(result.body.toString('utf8')).toBe(body);
-        continue;
-      }
-      const { flags } = JSON.parse(result.body.toString('utf8'));
-      expect(flags).toEqual([
-        {
-          name: 'orchestrator-model-roles',
-          stringValue: JSON.stringify({ orchestrators: ['custom-planner-alpha'], executors: [] }),
-        },
-      ]);
+      expect(result.status).toBe(expected.status);
+      expect(result.body.toString('utf8')).toBe(expected.body);
     }
   });
 });

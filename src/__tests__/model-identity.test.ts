@@ -115,6 +115,15 @@ describe('persistent native model identities', () => {
     expect(fs.readFileSync(filename, 'utf8')).toBe('{broken');
   });
 
+  it('reads metadata saved with a UTF-8 byte order mark', () => {
+    const dir = directory();
+    const first = allocateModelIdentities(dir, [model('one'), model('two')]);
+    const filename = path.join(dir, 'custom_model_identities.json');
+    fs.writeFileSync(filename, '\uFEFF' + fs.readFileSync(filename, 'utf8'));
+    const second = allocateModelIdentities(dir, [model('one'), model('two')]);
+    expect(second.map((item) => item.placeholderId)).toEqual(first.map((item) => item.placeholderId));
+  });
+
   it('prevents an external alias from shadowing another saved model local alias', () => {
     const first = model('first');
     const duplicate = model('duplicate');

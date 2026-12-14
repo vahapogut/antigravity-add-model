@@ -558,6 +558,11 @@ window.addEventListener('DOMContentLoaded', () => {
             findRefreshButton(mount)?.click();
         restore();
     }
+    // Some providers use spaces in their model IDs (#129). The ID is sent as given;
+    // only the generated saved name replaces whitespace, so it stays one token.
+    function savedNameFor(provider, id) {
+        return `models/${provider}/${id.trim().replace(/\s+/g, '-')}`;
+    }
     function uniqueName(base) {
         let name = base, index = 2;
         while (modelList.some((model) => model.name === name))
@@ -1260,17 +1265,14 @@ window.addEventListener('DOMContentLoaded', () => {
                 ['true', 'Enabled'],
                 ['false', 'Disabled'],
             ], String(existing?.enabled !== false));
-            // Omitted nativeRoles means both dropdowns; only a saved array narrows the model.
-            const initialNativeRoles = Array.isArray(existing?.nativeRoles)
-                ? existing.nativeRoles
-                : ['orchestrator', 'executor'];
+            const initialNativeRoles = Array.isArray(existing?.nativeRoles) ? existing.nativeRoles : [];
             const initialHasOrch = initialNativeRoles.includes('orchestrator');
             const initialHasExec = initialNativeRoles.includes('executor');
             const nativeRoles = selectField(advancedGrid, 'Orchestrator / Executor dropdowns', 'agy-native-roles', [
-                ['orchestrator,executor', 'Both (default)'],
+                ['', 'Off (default)'],
                 ['orchestrator', 'Orchestrator only'],
                 ['executor', 'Executor only'],
-                ['', 'Off'],
+                ['orchestrator,executor', 'Orchestrator and Executor'],
             ], initialHasOrch && initialHasExec
                 ? 'orchestrator,executor'
                 : initialHasOrch
@@ -1278,7 +1280,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     : initialHasExec
                         ? 'executor'
                         : '');
-            advancedGrid.append(element('p', 'agy-muted', 'Shown in the Orchestrator and Executor dropdowns for local conversations; choose Off to hide this model from both.'));
+            advancedGrid.append(element('p', 'agy-muted', 'Optional opt-in to advertise this model in the native Orchestrator Model and/or Executor Model dropdowns on CCPA-routed accounts. Accounts routed to AICode do not list custom models in those dropdowns.'));
             advanced.append(advancedGrid);
             const fallbacks = field(advanced, 'Fallback model configuration names (comma separated)', 'agy-fallback-models', Array.isArray(existing?.fallbackModels) ? existing.fallbackModels.join(', ') : '');
             const headers = jsonField(advanced, 'Custom headers (JSON)', 'agy-custom-headers', existing?.customHeaders);
@@ -1350,8 +1352,8 @@ window.addEventListener('DOMContentLoaded', () => {
                 };
             }
             function modelConfig(id, title, localName) {
-                if (!id.trim() || /\s/.test(id.trim()))
-                    throw new Error('Enter a model ID without spaces.');
+                if (!id.trim())
+                    throw new Error('Enter the provider model ID.');
                 if (preset().keyRequired && !keylessOpencode() && !apiKey.value.trim() && !workersConnection())
                     throw new Error('Enter an API key for this provider.');
                 if (provider.value === 'google-cloudcode' && !readAccounts().some((account) => account.enabled !== false))
@@ -1370,7 +1372,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 return {
                     ...(mode === 'edit' && existing ? existing : {}),
                     ...connection(),
-                    name: localName || name.value.trim() || uniqueName(`models/${provider.value}/${id}`),
+                    name: localName || name.value.trim() || uniqueName(savedNameFor(provider.value, id)),
                     provider: provider.value,
                     apiUrl: apiUrl.value.trim(),
                     apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
@@ -1380,7 +1382,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     enabled: enabled.value === 'true',
                     nativeRoles: nativeRoles.value
                         ? nativeRoles.value.split(',')
-                        : [],
+                        : undefined,
                     apiFormat: apiFormat.value,
                     googleAccounts: provider.value === 'google-cloudcode' ? readAccounts() : undefined,
                     googleProject: provider.value === 'google-cloudcode' ? googleProject.value.trim() || undefined : undefined,
@@ -1496,7 +1498,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     const prior = modelList.find((model) => model.provider === provider.value &&
                         model.apiUrl === apiUrl.value.trim() &&
                         model.externalModelName === choice.id);
-                    const config = modelConfig(choice.id, choice.displayName || choice.id, prior?.name || uniqueName(`models/${provider.value}/${choice.id}`));
+                    const config = modelConfig(choice.id, choice.displayName || choice.id, prior?.name || uniqueName(savedNameFor(provider.value, choice.id)));
                     // Prefer explicit form overrides; otherwise retain the catalog's advertised limits/capabilities.
                     for (const key of ['contextWindow', 'maxOutputTokens', 'supportsVision', 'supportsThinking']) {
                         if (config[key] === undefined && choice[key] !== undefined)

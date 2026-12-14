@@ -2,6 +2,38 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Native subagent tiers on custom models
+
+- `subagentTierMap` in `addon_settings.json` maps a built-in parent's native subagent tiers (`inherit` or omitted, `flash_lite`, `flash`, `pro`) to saved custom models, so those children stop using Google quota. Custom parents and unmapped tiers keep today's behavior, and a missing or disabled target is an error (#113). See [tier map](docs/configuration.md#map-native-subagent-tiers-to-custom-models).
+
+### Unreleased — Hide native models in the picker
+
+- New optional `addon_settings.json` beside `custom_models.json` for settings that apply to the whole addon. Its first setting, `hiddenNativeModels`, removes the listed native model IDs from the model picker, for example models your plan can't use. Their catalog entries and role flags stay, and the proxy logs the native IDs it sees so you can copy them. Nothing changes without the file (#122). See [addon settings](docs/configuration.md#addon-settings).
+
+### Unreleased — Provider model IDs with spaces
+
+- The model editor refused any **Provider model ID** that contained a space, and showed the same message for an empty field. Some providers use spaces in their model IDs, so these could only be added by editing `custom_models.json` by hand (#129). Such IDs now save and are sent to the provider as entered. The generated saved name replaces the spaces with hyphens, for example `models/ollama/Qwen-3-Coder`. An empty field shows `Enter the provider model ID.`
+
+### Unreleased — Native Google generation idle timeout
+
+- Official Google model requests forwarded by the addon were closed after 60 seconds without socket activity, producing a local HTTP 504 with `Google API request timed out`. Generation requests now allow ten minutes of inactivity so a thinking model can start or continue a slow response. Metadata requests keep the one-minute limit, and client cancellation still closes the upstream connection.
+
+### Unreleased — Model files saved with a byte order mark
+
+- `custom_models.json` and `custom_model_identities.json` saved with a UTF-8 byte order mark, as Windows PowerShell 5.1 writes them, failed to load with `SyntaxError: Unexpected token`. Both files now load with or without the mark. The fix comes from #119.
+
+### Unreleased — Standalone 2.40 language-server defaults
+
+- Standalone Antigravity 2.40.0 failed preflight with `UNSUPPORTED_RUNTIME: dist/lsDefaults.js: unrecognized spread in baseLsArgs`, because `baseLsArgs` gained an optional `--http_server_port` flag before the CSRF flag. The installer now accepts exactly that spread next to the CSRF one and still refuses any other spread, so nothing can override the endpoint arguments. The shared defaults module stays unchanged. The contributor ran preflight and deployment on an installed Windows 2.40.0 and used a local model in the picker for chat and a small agent task (#121).
+
+### Unreleased — Long streamed answers
+
+- A custom-model answer that was still streaming was cut off when the attempt reached `timeout` (default two minutes), and Antigravity showed the turn as failed, for example "Agent execution terminated due to error" on a subagent. Long answers from slow or large-context models, such as a subagent writing a big file, could hit this. The limit now applies only until output starts; after that, `idleTimeout` (default 30 seconds without data) ends a stream that stalls. A non-streamed answer must still arrive within `timeout`. This may be the failure reported in #84.
+
+### Unreleased — Tool results for Google-format models
+
+- A custom model that uses the Google format no longer gets tool results in model turns. Antigravity's history can carry them there, while the Gemini API takes them only in user turns, so a continuation after a tool call could be rejected. Turns that hold nothing but tool results are now sent with the user role; tool calls, their IDs and signatures, and mixed turns are unchanged. The fix and its test come from #103.
+
 ### Unreleased — Effort groups
 
 - Saved models can share an `effortGroup`. Entries with the same group `id` show as one picker row with the native **Thinking effort** submenu, like the native Gemini models, instead of one row per effort. Each entry still sends its own `reasoningEffort`. Without `effortGroup`, the catalog is unchanged. Group rows use `custom-<id>` and entries `custom-<id>-<suffix>`, so they cannot replace native IDs; duplicate groups are rejected on save and import. See [Effort groups](docs/configuration.md#effort-groups) (#106).
@@ -14,11 +46,6 @@ Release history preserved from the project README. Historical entries describe t
 ### Unreleased — OpenAI Responses API format
 
 - New API format `responses` (**OpenAI Responses** in the model dialog) for endpoints that only offer the Responses API. Requests go to `/responses` and carry the whole conversation; text, reasoning summaries, function calls, usage and streaming are translated to the native format. Requests send `store: false`, because the Responses API otherwise keeps responses on the provider side while Chat Completions does not; set `store` in `extraBody` to change it. Only function tools are translated (#101).
-
-### Unreleased — AICode Orchestrator and Executor roles
-
-- Route the standalone app's local language server's AICode endpoint through the owned proxy and merge the enabled custom models' catalog IDs into the `experimentConfig.experimentFlags` returned by AICode `fetchConfig`. AICode-routed accounts now keep custom models in the Orchestrator and Executor selectors after their final flags load.
-- Preserve existing experiment flags, role ordering and explicit `AICODE_ENDPOINT_URL` overrides. Keep WSL and other app launchers on their existing routes. Verify both selectors and the per-conversation Orchestrator menu in standalone 2.39.0.
 
 ### Unreleased — IDE 2.10.0 hub launcher
 
@@ -37,13 +64,13 @@ Release history preserved from the project README. Historical entries describe t
 ### Unreleased — /btw after subagents
 
 - `/btw` and forked conversations work after the parent conversation started a subagent. They carry a copy of the parent's `invoke_subagent` history under a new conversation ID, which the proxy rejected with HTTP 409 ("Subagent tool history belongs to another parent conversation"). That history is now treated like expired routing history: the marker is removed and nothing is rebound. Requests from a running subagent are still checked strictly (#87, #88).
-- Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86).
+- Docs: custom models fail in Antigravity's API-project usage mode, which bypasses the Cloud Code endpoints (#86). On AICode-routed accounts the Orchestrator and Executor dropdowns keep listing only native models, as confirmed in #85.
 
-### Unreleased — Orchestrator and Executor dropdowns
+### Unreleased — Orchestrator and Executor dropdowns (opt-in)
 
-- Every enabled saved model appears in Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns for local conversations; adding a model is enough. `nativeRoles` (`orchestrator`, `executor` or both) narrows a model to specific roles and `[]` keeps it out of both, set under **Advanced settings** or in JSON (#75, #80).
-- When any enabled model is listed (the default), the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. When every model opts out, the request is forwarded untouched and no identities are allocated.
-- AICode-routed accounts use `AICODE_ENDPOINT_URL` and `fetchConfig` instead; see [AICode Orchestrator and Executor roles](#unreleased--aicode-orchestrator-and-executor-roles) for the complete role-list integration.
+- A saved model can opt into Antigravity's native **Orchestrator Model** and **Executor Model** dropdowns with `nativeRoles` (`orchestrator`, `executor` or both), set under **Advanced settings** or in JSON. It is off by default (#75, #80).
+- With at least one opted-in model, the proxy adds those models' catalog IDs to the `orchestrator-model-roles` experiment flag in `/v1internal:listExperiments`, on the same route as the model catalog. Nothing else in the response changes, and an unexpected response passes through as is. Without an opted-in model the request is forwarded untouched and no identities are allocated.
+- Accounts that Google routes to AICode read experiment flags elsewhere, so the dropdowns do not list custom models there. The dropdowns have not yet been checked live on a Cloud Code-routed account.
 
 ### Unreleased — Max reasoning effort
 

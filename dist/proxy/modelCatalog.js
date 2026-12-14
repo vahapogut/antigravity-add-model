@@ -119,34 +119,30 @@ function catalogDisplayNames(models, upstream = {}) {
     }
     return labels;
 }
-const ORCHESTRATOR_ROLES_FLAG = 'orchestrator-model-roles';
-/** AICode's fetchConfig wraps the same flags in an experiment config. */
+/** AICode wraps the same role flag in its experiment configuration. */
 function mergeAICodeOrchestratorModelRoles(upstream, roles) {
     if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
         return { changed: false, payload: upstream };
     }
     const root = upstream;
     const configKey = 'experiment_config' in root ? 'experiment_config' : 'experimentConfig';
-    const experimentConfig = root[configKey] ?? {};
-    if (typeof experimentConfig !== 'object' || Array.isArray(experimentConfig)) {
+    const raw = root[configKey];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return { changed: false, payload: upstream };
     }
-    const config = experimentConfig;
-    const flagsKey = 'experiment_flags' in config || (configKey === 'experiment_config' && !('experimentFlags' in config))
-        ? 'experiment_flags'
-        : 'experimentFlags';
+    const config = raw;
+    const flagsKey = 'experiment_flags' in config ? 'experiment_flags' : 'experimentFlags';
     const merged = mergeOrchestratorModelRoles({ flags: config[flagsKey] }, roles);
     if (!merged.changed)
         return { changed: false, payload: upstream };
-    const { flags } = merged.payload;
     return {
         changed: true,
-        payload: { ...root, [configKey]: { ...config, [flagsKey]: flags } },
+        payload: { ...root, [configKey]: { ...config, [flagsKey]: merged.payload.flags } },
     };
 }
 /**
- * Advertise local roles on every successful experiment refresh. If the server
- * omits the role flag, supply it from saved models so the picker still has them.
+ * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
+ * Cloud Code `ListExperimentsResponse` without touching any other flag or order.
  */
 function mergeOrchestratorModelRoles(upstream, roles) {
     if (!roles.orchestrators.length && !roles.executors.length)
@@ -155,64 +151,95 @@ function mergeOrchestratorModelRoles(upstream, roles) {
         return { changed: false, payload: upstream };
     }
     const root = upstream;
-    const flags = Array.isArray(root.flags) ? root.flags : [];
-    if (root.flags != null && !Array.isArray(root.flags))
+    if (!Array.isArray(root.flags))
         return { changed: false, payload: upstream };
-    const flagIndex = flags.findIndex((entry) => Boolean(entry) &&
+    const flagIndex = root.flags.findIndex((entry) => Boolean(entry) &&
         typeof entry === 'object' &&
         !Array.isArray(entry) &&
-        entry.name === ORCHESTRATOR_ROLES_FLAG);
-    const flag = flags[flagIndex];
-    const valueKey = typeof flag?.stringValue === 'string'
+        entry.name === 'orchestrator-model-roles');
+    if (flagIndex < 0)
+        return { changed: false, payload: upstream };
+    const flag = root.flags[flagIndex];
+    const valueKey = typeof flag.stringValue === 'string'
         ? 'stringValue'
-        : typeof flag?.string_value === 'string'
+        : typeof flag.string_value === 'string'
             ? 'string_value'
             : null;
-    let roleMap = {};
-    if (flag && valueKey) {
-        try {
-            const decoded = JSON.parse(flag[valueKey]);
-            if (decoded && typeof decoded === 'object' && !Array.isArray(decoded))
-                roleMap = decoded;
-        }
-        catch {
-            // A malformed value must not erase the locally configured roles.
-        }
+    if (!valueKey)
+        return { changed: false, payload: upstream };
+    let decoded;
+    try {
+        decoded = JSON.parse(flag[valueKey]);
     }
-    const nativeOrchestrators = Array.isArray(roleMap.orchestrators) ? roleMap.orchestrators : [];
-    const nativeExecutors = Array.isArray(roleMap.executors) ? roleMap.executors : [];
-    if (Array.isArray(roleMap.orchestrators) &&
-        Array.isArray(roleMap.executors) &&
-        roles.orchestrators.every((id) => nativeOrchestrators.includes(id)) &&
-        roles.executors.every((id) => nativeExecutors.includes(id))) {
+    catch {
         return { changed: false, payload: upstream };
     }
-    const appendUnique = (existing, additions) => [
-        ...existing,
-        ...new Set(additions.filter((id) => id && !existing.includes(id))),
-    ];
+    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+        return { changed: false, payload: upstream };
+    }
+    const roleMap = decoded;
+    if (!Array.isArray(roleMap.orchestrators) || !Array.isArray(roleMap.executors)) {
+        return { changed: false, payload: upstream };
+    }
+    const appendUnique = (existing, additions) => {
+        const seen = new Set(existing);
+        const next = [...existing];
+        let added = false;
+        for (const id of additions) {
+            if (!id || seen.has(id))
+                continue;
+            seen.add(id);
+            next.push(id);
+            added = true;
+        }
+        return { next, added };
+    };
+    const orchestrators = appendUnique(roleMap.orchestrators, roles.orchestrators);
+    const executors = appendUnique(roleMap.executors, roles.executors);
+    if (!orchestrators.added && !executors.added)
+        return { changed: false, payload: upstream };
     const updatedFlag = {
-        // When a server supplies a non-string flag, replace it rather than mixing
-        // two protobuf value types in the same flag.
-        ...(valueKey ? flag : { name: ORCHESTRATOR_ROLES_FLAG }),
-        [valueKey ?? 'stringValue']: JSON.stringify({
+        ...flag,
+        [valueKey]: JSON.stringify({
             ...roleMap,
-            orchestrators: appendUnique(nativeOrchestrators, roles.orchestrators),
-            executors: appendUnique(nativeExecutors, roles.executors),
+            orchestrators: orchestrators.next,
+            executors: executors.next,
         }),
     };
     return {
         changed: true,
         payload: {
             ...root,
-            flags: flagIndex < 0
-                ? [...flags, updatedFlag]
-                : flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
+            flags: root.flags.map((entry, index) => (index === flagIndex ? updatedFlag : entry)),
         },
     };
 }
+/**
+ * Remove hidden native model IDs from the picker groups only. Their catalog entries
+ * and role flags stay, so routing and conversations that already use them keep
+ * working (#122). A group emptied by hiding is dropped; custom IDs are never hidden.
+ */
+function hideNativeModelIds(sorts, hidden, custom) {
+    return sorts.map((sort) => {
+        if (!sort || typeof sort !== 'object' || !Array.isArray(sort.groups))
+            return sort;
+        const original = sort;
+        const groups = original.groups.flatMap((group) => {
+            if (!group || typeof group !== 'object')
+                return [group];
+            const entry = group;
+            if (!Array.isArray(entry.modelIds))
+                return [group];
+            const ids = entry.modelIds.filter((id) => typeof id !== 'string' || custom.has(id) || !hidden.has(id));
+            if (ids.length === entry.modelIds.length)
+                return [group];
+            return ids.length ? [{ ...entry, modelIds: ids }] : [];
+        });
+        return { ...original, groups };
+    });
+}
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-function mergeCloudCodeCatalog(upstream, entries) {
+function mergeCloudCodeCatalog(upstream, entries, hiddenNativeIds = []) {
     const result = upstream && typeof upstream === 'object' && !Array.isArray(upstream)
         ? { ...upstream }
         : {};
@@ -237,9 +264,11 @@ function mergeCloudCodeCatalog(upstream, entries) {
     }
     if (!merged)
         result.models = Object.fromEntries(entries.map((entry) => [entry.slug, { ...entry.mapEntry }]));
+    const ids = [...new Set(entries.map((entry) => entry.slug))];
+    if (hiddenNativeIds.length && Array.isArray(result.agentModelSorts))
+        result.agentModelSorts = hideNativeModelIds(result.agentModelSorts, new Set(hiddenNativeIds), new Set(ids));
     if (!entries.length)
         return result;
-    const ids = [...new Set(entries.map((entry) => entry.slug))];
     const sorts = Array.isArray(result.agentModelSorts) ? result.agentModelSorts : [];
     let attached = false;
     result.agentModelSorts = sorts.map((sort) => {

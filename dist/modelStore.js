@@ -122,7 +122,8 @@ function normalizeModelConfig(payload) {
 }
 function readModelConfig(filename) {
     try {
-        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8')));
+        // Windows PowerShell 5.1 saves UTF-8 with a byte order mark, which JSON.parse rejects.
+        return normalizeModelConfig(JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')));
     }
     catch (error) {
         if (error.code === 'ENOENT')
@@ -203,7 +204,8 @@ class ModelStore {
         const valid = (0, schemaValidator_1.validateCustomModel)(model);
         if (!valid.valid)
             throw new Error(valid.error);
-        // `nativeRoles: []` is the explicit opt-out for both dropdowns and is kept as saved.
+        if (Array.isArray(model.nativeRoles) && model.nativeRoles.length === 0)
+            delete model.nativeRoles;
         if (existing &&
             (model.provider !== existing.provider || new URL(model.apiUrl).origin !== new URL(existing.apiUrl).origin)) {
             if ((existing.apiKey && existing.apiKey !== 'none' && (!model.apiKey || isMaskedSecret(model.apiKey))) ||
