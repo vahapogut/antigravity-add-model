@@ -7,7 +7,7 @@ import { openBrowser } from './browserLauncher';
 import * as codec from './cryptoStore';
 import { createModelManager } from './modelManagement';
 import { createModelActions } from './modelActions';
-import { startProxy, stopProxy, loadCustomModels } from './proxy';
+import { startProxy, stopProxy, loadCustomModels, loadAddonSettings } from './proxy';
 import { createModelDelegation } from './modelDelegation';
 
 export interface ServiceOptions {
@@ -75,7 +75,7 @@ export async function startStandaloneService(
     await stopProxy();
   };
   const actions = createModelActions(manager);
-  const handleDelegation = createModelDelegation(loadCustomModels);
+  const handleDelegation = createModelDelegation(loadCustomModels, () => loadAddonSettings().modelAliases);
   // "proxy:start -- --open" puts this on the browser command line instead of the token.
   let handoff: { code: string; expires: number } | undefined;
   const augmentations = ['customPreload.js', 'contextUsagePreload.js'].map((name) => {

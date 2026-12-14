@@ -4,7 +4,16 @@ import { catalogModelSlug, localModelSlug } from './modelCatalog';
 const lastSegment = (value: string) => value.slice(value.lastIndexOf('/') + 1);
 
 /** Resolve saved names first; ambiguous aliases and disabled entries never select another model. */
-export function resolveConfiguredSubagentModel(models: CustomModel[], selector: string): CustomModel | undefined {
+export function resolveConfiguredSubagentModel(
+  models: CustomModel[],
+  selector: string,
+  aliases: Readonly<Record<string, string>> = {},
+): CustomModel | undefined {
+  // `@` names are reserved for modelAliases in addon settings (#113); an unknown one selects nothing.
+  if (selector.startsWith('@')) {
+    const target = Object.prototype.hasOwnProperty.call(aliases, selector) ? aliases[selector] : undefined;
+    return target && !target.startsWith('@') ? resolveConfiguredSubagentModel(models, target) : undefined;
+  }
   const exact = models.find((model) => model.name === selector);
   if (exact) return exact.enabled !== false ? exact : undefined;
   const alias = selector.replace(/^models\//, '');

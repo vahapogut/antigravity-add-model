@@ -604,6 +604,15 @@ describe('subagent routing at the common Gemini boundary', () => {
       expect(bridge.prepareRequest(child(prompt(inherited)), resolve).modelName).toBe('custom-c');
     });
 
+    it('accepts an @alias as a tier target', () => {
+      const bridge = new SubagentRoutingBridge();
+      const aliasResolve = (name: string) => (name === '@cheap' ? 'custom-a' : resolve(name));
+      const context = bridge.prepareRequest(parent(), aliasResolve).context;
+      context.tierMap = { flash: '@cheap' };
+      const emitted = bridge.rewriteCandidate(candidate(['flash']), context, aliasResolve);
+      expect(bridge.prepareRequest(child(prompt(emitted)), aliasResolve).modelName).toBe('custom-a');
+    });
+
     it('fails visibly when the mapped model is missing or disabled', () => {
       const bridge = new SubagentRoutingBridge();
       const context = bridge.prepareRequest(parent(), resolve).context;
@@ -611,6 +620,31 @@ describe('subagent routing at the common Gemini boundary', () => {
       const value = candidate(['flash']);
       expect(() => bridge.rewriteCandidate(value, context, resolve)).toThrow(/enabled configured/);
       expect(call(value).args.Subagents[0].Model).toBe('flash');
+    });
+  });
+
+  describe('@ model aliases (#113)', () => {
+    const aliasResolve = (name: string) => (name === '@review' ? 'custom-b' : name.startsWith('@') ? undefined : resolve(name));
+
+    it.each([
+      ['a built-in parent', undefined],
+      ['a custom parent', 'custom-c'],
+    ])('routes an @alias from %s to its saved model and keeps the alias in history', (_label, parentModel) => {
+      const bridge = new SubagentRoutingBridge();
+      const context = bridge.prepareRequest(parent(), aliasResolve).context;
+      if (parentModel) context.modelName = parentModel;
+      const emitted = bridge.rewriteCandidate(candidate(['@review']), context, aliasResolve);
+      expect(call(emitted).args.Subagents[0].Model).toBe('inherit');
+      expect(bridge.prepareRequest(child(prompt(emitted)), aliasResolve).modelName).toBe('custom-b');
+      expect(bridge.prepareRequest(history(emitted), aliasResolve).body.contents[1].parts[0].functionCall).toMatchObject({
+        args: { Subagents: [{ Model: '@review' }] },
+      });
+    });
+
+    it('names modelAliases in the error for an unknown alias', () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = bridge.prepareRequest(parent(), aliasResolve).context;
+      expect(() => bridge.rewriteCandidate(candidate(['@unknown']), context, aliasResolve)).toThrow(/modelAliases/);
     });
   });
 

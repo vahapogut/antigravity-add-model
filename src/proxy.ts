@@ -153,9 +153,14 @@ import { allocateModelIdentities, ModelIdentity } from './modelIdentity';
 // Custom request transport and model storage
 import { runCustomModelRequest, getProxyMetrics, stopCustomRequests } from './proxy/customRequest';
 import { readModelConfig, writeJsonAtomic } from './modelStore';
-import { ADDON_SETTINGS_FILE, readAddonSettings } from './addonSettings';
+import { ADDON_SETTINGS_FILE, readAddonSettings, type AddonSettings } from './addonSettings';
 import { getRequiredProxyPort, listenProxy } from './proxy/listen';
-import { subagentRouting, SubagentRoutingError, type SubagentRoutingContext } from './proxy/subagentRouting';
+import {
+  subagentRouting,
+  SubagentRoutingError,
+  type SubagentModelResolver,
+  type SubagentRoutingContext,
+} from './proxy/subagentRouting';
 import { resolveConfiguredSubagentModel } from './proxy/subagentModels';
 import {
   authenticatedGoogleFileUrl,
@@ -195,10 +200,29 @@ function getCustomModelsPath(): string {
   return path.join(geminiDir, 'custom_models.json');
 }
 
-function loadAddonSettings() {
-  return readAddonSettings(fs, path.join(path.dirname(getCustomModelsPath()), ADDON_SETTINGS_FILE), (message) =>
-    log.warn(`[Proxy] ${message}`),
+let loggedModelAliases = '';
+
+export function loadAddonSettings(): AddonSettings {
+  const settings = readAddonSettings(
+    fs,
+    path.join(path.dirname(getCustomModelsPath()), ADDON_SETTINGS_FILE),
+    (message) => log.warn(`[Proxy] ${message}`),
   );
+  // Show where each alias points, so a user can tell where @review goes (#113).
+  const aliases = Object.entries(settings.modelAliases)
+    .map(([alias, target]) => `${alias} -> ${target}`)
+    .join(', ');
+  if (aliases !== loggedModelAliases) {
+    loggedModelAliases = aliases;
+    if (aliases) log.info(`[Proxy] Model aliases: ${aliases}`);
+  }
+  return settings;
+}
+
+/** Subagent selector resolver for one request, including `@` aliases from addon settings. */
+function subagentResolver(customModels: CustomModel[]): SubagentModelResolver {
+  const aliases = loadAddonSettings().modelAliases;
+  return (selector) => resolveConfiguredSubagentModel(customModels, selector, aliases)?.name;
 }
 
 /** Attach the configured native tier map to a built-in parent's routing context. */
@@ -214,7 +238,8 @@ function logNativePickerModels(upstream: unknown, customIds: ReadonlySet<string>
   if (!upstream || typeof upstream !== 'object') return;
   const catalog = upstream as Record<string, unknown>;
   const sorts = Array.isArray(catalog.agentModelSorts) ? catalog.agentModelSorts : [];
-  const models = catalog.models && typeof catalog.models === 'object' ? (catalog.models as Record<string, unknown>) : {};
+  const models =
+    catalog.models && typeof catalog.models === 'object' ? (catalog.models as Record<string, unknown>) : {};
   const ids = new Set<string>();
   for (const sort of sorts)
     for (const group of Array.isArray(sort?.groups) ? sort.groups : [])
@@ -294,10 +319,7 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
   const models = loadCustomModels();
   const identities = modelIdentities(models, upstream);
   const labels = catalogDisplayNames(models, upstream);
-  logNativePickerModels(
-    upstream,
-    new Set([...identities.values()].map((identity) => identity.catalogId)),
-  );
+  logNativePickerModels(upstream, new Set([...identities.values()].map((identity) => identity.catalogId)));
   const catalog = mergeCloudCodeCatalog(
     upstream,
     models
@@ -341,7 +363,10 @@ function customCloudCodeCatalog(upstream: unknown = {}): Record<string, unknown>
       }),
     loadAddonSettings().hiddenNativeModels,
   );
-  return withEffortGroups(catalog, models.filter((model) => identities.get(model.name)?.placeholderId));
+  return withEffortGroups(
+    catalog,
+    models.filter((model) => identities.get(model.name)?.placeholderId),
+  );
 }
 
 function getAdvertisedModelCapabilities(model: CustomModel) {
@@ -1121,6 +1146,8 @@ function handleCustomModelRequest(
     isStream,
     loadCustomModels(),
     cloudEnvelope,
+    'request',
+    loadAddonSettings().modelAliases,
   );
 }
 
@@ -1663,6 +1690,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
         );
         {
           const customModels = loadCustomModels();
+          const resolveSubagent = subagentResolver(customModels);
           const actualGeminiBody = { ...((reqJson.request || reqJson) as GeminiRequestBody) };
           if (typeof reqJson.sessionId === 'string') actualGeminiBody.sessionId = reqJson.sessionId;
           if (typeof reqJson.conversationId === 'string') actualGeminiBody.conversationId = reqJson.conversationId;
@@ -1671,7 +1699,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           const requestedCustomModel = matchCustomModel(customModels, modelName, modelId);
           const prepared = subagentRouting.prepareRequest(
             actualGeminiBody,
-            (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
+            resolveSubagent,
             requestedCustomModel?.name,
           );
           const matchedCustomModel = prepared.modelName
@@ -1707,7 +1735,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
             hasSubagentTool(actualGeminiBody)
               ? {
                   context: withTierMap(prepared.context),
-                  resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
+                  resolve: resolveSubagent,
                 }
               : undefined,
           );
@@ -1743,14 +1771,11 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
         return;
       }
       const customModels = loadCustomModels();
+      const resolveSubagent = subagentResolver(customModels);
       try {
         const geminiBody = JSON.parse(bodyStr) as GeminiRequestBody;
         const requestedCustomModel = matchCustomModel(customModels, matchedModelName);
-        const prepared = subagentRouting.prepareRequest(
-          geminiBody,
-          (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
-          requestedCustomModel?.name,
-        );
+        const prepared = subagentRouting.prepareRequest(geminiBody, resolveSubagent, requestedCustomModel?.name);
         const matchedCustomModel = prepared.modelName
           ? resolveConfiguredSubagentModel(customModels, prepared.modelName)
           : requestedCustomModel;
@@ -1777,7 +1802,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): voi
           hasSubagentTool(geminiBody)
             ? {
                 context: withTierMap(prepared.context),
-                resolve: (selector) => resolveConfiguredSubagentModel(customModels, selector)?.name,
+                resolve: resolveSubagent,
               }
             : undefined,
         );

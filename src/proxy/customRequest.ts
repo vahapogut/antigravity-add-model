@@ -210,8 +210,9 @@ export async function runCustomModelRequest(
   allModels: CustomModel[],
   cloudEnvelope = true,
   kind: 'request' | 'generation-test' = 'request',
+  modelAliases: Readonly<Record<string, string>> = {},
 ): Promise<void> {
-  const resolveSubagent = (selector: string) => resolveConfiguredSubagentModel(allModels, selector)?.name;
+  const resolveSubagent = (selector: string) => resolveConfiguredSubagentModel(allModels, selector, modelAliases)?.name;
   let prepared: ReturnType<typeof subagentRouting.prepareRequest>;
   try {
     prepared = subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);

@@ -235,7 +235,8 @@ the IDE. The server provides two tools:
 
 - `list_custom_models`: lists enabled saved names, with a `nextCursor` when more
   models are available. Pass that cursor to retrieve the next page.
-- `delegate_to_model`: accepts the exact saved `model`, a `prompt`, and optional
+- `delegate_to_model`: accepts the exact saved `model` (or an `@` alias from
+  [`modelAliases`](configuration.md#model-aliases)), a `prompt`, and optional
   text `context`. Only the supplied task/context go to that provider. Results
   include completion/truncation metadata.
 

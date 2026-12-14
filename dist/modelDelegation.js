@@ -48,7 +48,7 @@ function respond(res, status, message) {
     res.end(JSON.stringify({ error: { message } }));
 }
 /** Call only after the owned service's origin and bearer checks have passed. */
-function createModelDelegation(loadModels) {
+function createModelDelegation(loadModels, loadAliases = () => ({})) {
     let active = 0;
     return (req, res) => {
         if (!req.url?.startsWith('/_addon/delegation/'))
@@ -66,6 +66,13 @@ function createModelDelegation(loadModels) {
             }
             const offset = Number(cursor);
             const enabled = loadModels().filter((model) => model.enabled !== false);
+            // The first page also says where each @alias points, for aliases with an enabled target.
+            const aliases = offset === 0
+                ? Object.entries(loadAliases())
+                    .filter(([, target]) => enabled.some((model) => model.name === target))
+                    .slice(0, PAGE_SIZE)
+                    .map(([name, target]) => ({ name, target }))
+                : [];
             const models = enabled.slice(offset, offset + PAGE_SIZE).map((model) => ({
                 name: model.name,
                 displayName: (model.displayName || model.name).slice(0, 256),
@@ -74,6 +81,7 @@ function createModelDelegation(loadModels) {
             res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({
                 models,
+                ...(aliases.length ? { aliases } : {}),
                 mode: 'text-only',
                 ...(offset + PAGE_SIZE < enabled.length ? { nextCursor: offset + PAGE_SIZE } : {}),
             }));
@@ -133,7 +141,17 @@ function createModelDelegation(loadModels) {
                 respond(res, 400, 'Native subagent routing markers cannot be used in MCP delegation');
                 return;
             }
-            const matches = loadModels().filter((model) => model.name === input.model && model.enabled !== false);
+            let name = input.model;
+            if (name.startsWith('@')) {
+                const aliases = loadAliases();
+                const target = Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : undefined;
+                if (!target) {
+                    respond(res, 400, 'Unknown model alias. Define it in modelAliases in addon_settings.json, or use an exact saved name');
+                    return;
+                }
+                name = target;
+            }
+            const matches = loadModels().filter((model) => model.name === name && model.enabled !== false);
             if (matches.length !== 1) {
                 respond(res, 400, 'Select one enabled configured model by its exact saved name using list_custom_models');
                 return;

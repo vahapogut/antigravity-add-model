@@ -351,7 +351,8 @@ selections produce an error instead of silently choosing another model.
 Under a built-in parent, those native values can be mapped to custom models with
 `subagentTierMap` in [addon settings](#map-native-subagent-tiers-to-custom-models),
 so a child doesn't use Google quota when the parent forgets to name a custom
-model or a built-in command asks for `flash`.
+model or a built-in command asks for `flash`. Instead of a saved name, `Model` can
+also be an `@` alias from [`modelAliases`](#model-aliases), such as `@review`.
 
 The proxy gives each custom-model spawn its own temporary routing marker. The
 child's first request can select its model before the parent receives the tool
@@ -653,7 +654,33 @@ keeps today's behavior: `inherit` follows the parent and explicit tiers stay
 native. Tiers without an entry stay native. A mapped child is routed like an
 explicit custom selection, including the output-limit cap for children of built-in
 parents, and the parent's history keeps the tier it asked for. A missing or
-disabled target is an error, as for an explicit selection.
+disabled target is an error, as for an explicit selection. A value can also be
+an `@` alias from `modelAliases`.
+
+### Model aliases
+
+`modelAliases` gives saved custom models short names that start with `@`, so rules
+in `GEMINI.md` don't break when a model is renamed or replaced:
+
+```json
+{
+  "modelAliases": {
+    "@review": "models/local-large",
+    "@cheap": "models/local-small"
+  }
+}
+```
+
+Aliases work in `invoke_subagent` `Model`, in `subagentTierMap` values and in the
+`delegate_to_model` tool. An alias starts with `@` followed by letters, digits,
+`.`, `_` or `-`, and its target is an exact saved model name (not another alias).
+An unknown alias, or one whose target is missing or disabled, is an error; nothing
+falls back to another model. The parent's history keeps the alias it used.
+
+To see where each alias points, check `main.log`: the proxy logs
+`[Proxy] Model aliases: @review -> models/local-large, ...` when the list changes.
+`list_custom_models` also returns the aliases whose target is enabled, with their
+targets.
 
 ## Credentials and data
 

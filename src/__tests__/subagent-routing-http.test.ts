@@ -981,6 +981,41 @@ describe('built-in parent to custom subagent through native Google HTTP forwardi
     expect(upstream.requests[0].model).toBe('child');
   });
 
+  it('routes an @alias from addon_settings.json and rejects an unknown one before forwarding', async () => {
+    const builtin = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: '@review', Prompt: 'Aliased task' }],
+    });
+    const upstream = await providerFixture(() => undefined);
+    const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url, {
+      modelAliases: { '@review': 'models/child' },
+    });
+    const response = await nativeRequest(proxy, 'cloud-code', false, 'alias-parent');
+    expect(response.status).toBe(200);
+    const payload = JSON.parse(await response.text()) as Payload;
+    const [call] = ((payload.response || payload).candidates || [])
+      .flatMap((candidate) => candidate.content?.parts || [])
+      .flatMap((part) => (part.functionCall ? [part.functionCall] : []));
+    expect(call?.args.Subagents[0].Model).toBe('inherit');
+    const result = await nativeRequest(proxy, 'cloud-code', false, 'alias-child', call.args.Subagents[0].Prompt);
+    expect(result.status).toBe(200);
+    expect(upstream.requests).toHaveLength(1);
+    expect(upstream.requests[0].model).toBe('child');
+
+    const unknown = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: '@missing', Prompt: 'Unknown alias task' }],
+    });
+    const second = await fixture([model(upstream.url, 'openai', 'child')], unknown.url, {
+      modelAliases: { '@review': 'models/child' },
+    });
+    const rejected = await nativeRequest(second, 'cloud-code', false, 'alias-parent-2');
+    expect(await rejected.text()).toContain('modelAliases');
+    expect(upstream.requests).toHaveLength(1);
+  });
+
   it('rewrites wrapped SSE split inside UTF-8, CRLF delimiters and multiline data fields', async () => {
     const payload = nativePayload('cloud-code', [{ Model: 'models/child', Prompt: 'Görev 🚀 中文' }]);
     const json = JSON.stringify(payload, null, 2);

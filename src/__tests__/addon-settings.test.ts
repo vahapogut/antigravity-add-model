@@ -4,15 +4,15 @@ import { mergeCloudCodeCatalog } from '../proxy/modelCatalog';
 
 describe('addon settings file', () => {
   it('defaults to no hidden models', () => {
-    expect(defaultAddonSettings()).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
-    expect(parseAddonSettings('{}')).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
+    expect(defaultAddonSettings()).toEqual({ hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} });
+    expect(parseAddonSettings('{}')).toEqual({ hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} });
   });
 
   it('reads hidden model IDs with a byte order mark, models/ prefixes and duplicates', () => {
     const warn = vi.fn();
     expect(
       parseAddonSettings('﻿{"hiddenNativeModels":[" gemini-carbon ","models/gemini-neon","gemini-carbon"]}', warn),
-    ).toEqual({ hiddenNativeModels: ['gemini-carbon', 'gemini-neon'], subagentTierMap: {} });
+    ).toEqual({ hiddenNativeModels: ['gemini-carbon', 'gemini-neon'], subagentTierMap: {}, modelAliases: {} });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -24,7 +24,7 @@ describe('addon settings file', () => {
     ['a non-string ID', '{"hiddenNativeModels":[1]}', 'must be an array of model IDs'],
   ])('reports %s and keeps the defaults', (_label, text, message) => {
     const warn = vi.fn();
-    expect(parseAddonSettings(text, warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
+    expect(parseAddonSettings(text, warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
   });
 
@@ -33,6 +33,7 @@ describe('addon settings file', () => {
     expect(parseAddonSettings('{"hiddenNativeModel":["a"],"hiddenNativeModels":["b"]}', warn)).toEqual({
       hiddenNativeModels: ['b'],
       subagentTierMap: {},
+      modelAliases: {},
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"hiddenNativeModel"'));
   });
@@ -51,10 +52,42 @@ describe('addon settings file', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('must be an object'));
   });
 
+  it('reads @ model aliases and reports invalid names and targets', () => {
+    const warn = vi.fn();
+    expect(
+      parseAddonSettings(
+        JSON.stringify({
+          modelAliases: {
+            '@review': ' models/high ',
+            '@cheap.v2': 'models/low',
+            review: 'models/x',
+            '@chain': '@review',
+            '@empty': '',
+          },
+        }),
+        warn,
+      ).modelAliases,
+    ).toEqual({ '@review': 'models/high', '@cheap.v2': 'models/low' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Ignoring alias "review"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('modelAliases.@chain'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('modelAliases.@empty'));
+  });
+
+  it('parses and warns again only after the file changed', () => {
+    const warn = vi.fn();
+    let text = '{"modelAliases":{"bad":"x"}}';
+    const fs = { existsSync: () => true, readFileSync: () => text };
+    readAddonSettings(fs, '/data/cache-test.json', warn);
+    readAddonSettings(fs, '/data/cache-test.json', warn);
+    expect(warn).toHaveBeenCalledTimes(1);
+    text = '{"modelAliases":{"@ok":"models/x"}}';
+    expect(readAddonSettings(fs, '/data/cache-test.json', warn).modelAliases).toEqual({ '@ok': 'models/x' });
+  });
+
   it('uses the defaults for a missing or unreadable file', () => {
     const warn = vi.fn();
     expect(readAddonSettings({ existsSync: () => false, readFileSync: vi.fn() }, 'addon_settings.json', warn)).toEqual(
-      { hiddenNativeModels: [], subagentTierMap: {} },
+      { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} },
     );
     expect(warn).not.toHaveBeenCalled();
     const unreadable = {
@@ -63,7 +96,7 @@ describe('addon settings file', () => {
         throw new Error('EACCES');
       },
     };
-    expect(readAddonSettings(unreadable, 'addon_settings.json', warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {} });
+    expect(readAddonSettings(unreadable, 'addon_settings.json', warn)).toEqual({ hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
   });
 });

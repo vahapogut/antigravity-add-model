@@ -12,7 +12,11 @@ export interface AddonSettings {
     hiddenNativeModels: string[];
     /** Saved custom model names for native subagent tiers, used only under built-in parents. */
     subagentTierMap: Partial<Record<SubagentTier, string>>;
+    /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
+    modelAliases: Record<string, string>;
 }
+/** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
+export declare const MODEL_ALIAS: RegExp;
 interface SettingsReader {
     existsSync(path: string): boolean;
     readFileSync(path: string, encoding: 'utf8'): string;
@@ -20,7 +24,6 @@ interface SettingsReader {
 export declare function defaultAddonSettings(): AddonSettings;
 /** Parse the settings text. Invalid entries are reported and ignored, never guessed. */
 export declare function parseAddonSettings(text: string, warn?: (message: string) => void): AddonSettings;
-/** Read the settings file; a missing or unreadable file yields the defaults. */
 export declare function readAddonSettings(fs: SettingsReader, filename: string, warn?: (message: string) => void): AddonSettings;
 export {};
 //# sourceMappingURL=addonSettings.d.ts.map

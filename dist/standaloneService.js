@@ -99,7 +99,7 @@ async function startStandaloneService(options) {
         await (0, proxy_1.stopProxy)();
     };
     const actions = (0, modelActions_1.createModelActions)(manager);
-    const handleDelegation = (0, modelDelegation_1.createModelDelegation)(proxy_1.loadCustomModels);
+    const handleDelegation = (0, modelDelegation_1.createModelDelegation)(proxy_1.loadCustomModels, () => (0, proxy_1.loadAddonSettings)().modelAliases);
     // "proxy:start -- --open" puts this on the browser command line instead of the token.
     let handoff;
     const augmentations = ['customPreload.js', 'contextUsagePreload.js'].map((name) => {

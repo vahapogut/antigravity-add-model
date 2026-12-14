@@ -42,6 +42,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setLanguageServerPortResolver = setLanguageServerPortResolver;
+exports.loadAddonSettings = loadAddonSettings;
 exports.loadCustomModels = loadCustomModels;
 exports.startProxy = startProxy;
 exports.stopProxy = stopProxy;
@@ -121,8 +122,24 @@ function getCustomModelsPath() {
     const geminiDir = serviceDataDirectory || path.join(require('electron').app.getPath('home'), '.gemini', 'antigravity');
     return path.join(geminiDir, 'custom_models.json');
 }
+let loggedModelAliases = '';
 function loadAddonSettings() {
-    return (0, addonSettings_1.readAddonSettings)(fs, path.join(path.dirname(getCustomModelsPath()), addonSettings_1.ADDON_SETTINGS_FILE), (message) => electron_log_1.default.warn(`[Proxy] ${message}`));
+    const settings = (0, addonSettings_1.readAddonSettings)(fs, path.join(path.dirname(getCustomModelsPath()), addonSettings_1.ADDON_SETTINGS_FILE), (message) => electron_log_1.default.warn(`[Proxy] ${message}`));
+    // Show where each alias points, so a user can tell where @review goes (#113).
+    const aliases = Object.entries(settings.modelAliases)
+        .map(([alias, target]) => `${alias} -> ${target}`)
+        .join(', ');
+    if (aliases !== loggedModelAliases) {
+        loggedModelAliases = aliases;
+        if (aliases)
+            electron_log_1.default.info(`[Proxy] Model aliases: ${aliases}`);
+    }
+    return settings;
+}
+/** Subagent selector resolver for one request, including `@` aliases from addon settings. */
+function subagentResolver(customModels) {
+    const aliases = loadAddonSettings().modelAliases;
+    return (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector, aliases)?.name;
 }
 /** Attach the configured native tier map to a built-in parent's routing context. */
 function withTierMap(context) {
@@ -942,7 +959,7 @@ function downloadFileContent(url, authHeader) {
 function handleCustomModelRequest(res, model, body, isStream, cloudEnvelope = true) {
     if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
         return;
-    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope);
+    void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), cloudEnvelope, 'request', loadAddonSettings().modelAliases);
 }
 function readVarint(buf, offset) {
     let result = 0;
@@ -1436,6 +1453,7 @@ function handleRequest(req, res) {
                 electron_log_1.default.info(`[Proxy] Cloud Code generation request model: ${modelName}, modelId: ${modelId}, url: ${req.url}, bodyKeys: ${Object.keys(reqJson).join(',')}`);
                 {
                     const customModels = loadCustomModels();
+                    const resolveSubagent = subagentResolver(customModels);
                     const actualGeminiBody = { ...(reqJson.request || reqJson) };
                     if (typeof reqJson.sessionId === 'string')
                         actualGeminiBody.sessionId = reqJson.sessionId;
@@ -1444,7 +1462,7 @@ function handleRequest(req, res) {
                     if (!actualGeminiBody.labels && reqJson.labels && typeof reqJson.labels === 'object')
                         actualGeminiBody.labels = reqJson.labels;
                     const requestedCustomModel = matchCustomModel(customModels, modelName, modelId);
-                    const prepared = subagentRouting_1.subagentRouting.prepareRequest(actualGeminiBody, (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name, requestedCustomModel?.name);
+                    const prepared = subagentRouting_1.subagentRouting.prepareRequest(actualGeminiBody, resolveSubagent, requestedCustomModel?.name);
                     const matchedCustomModel = prepared.modelName
                         ? (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, prepared.modelName)
                         : requestedCustomModel;
@@ -1468,7 +1486,7 @@ function handleRequest(req, res) {
                     proxyToGoogle(req, res, Buffer.from(JSON.stringify(forwarded)), hasSubagentTool(actualGeminiBody)
                         ? {
                             context: withTierMap(prepared.context),
-                            resolve: (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name,
+                            resolve: resolveSubagent,
                         }
                         : undefined);
                     return;
@@ -1502,10 +1520,11 @@ function handleRequest(req, res) {
                 return;
             }
             const customModels = loadCustomModels();
+            const resolveSubagent = subagentResolver(customModels);
             try {
                 const geminiBody = JSON.parse(bodyStr);
                 const requestedCustomModel = matchCustomModel(customModels, matchedModelName);
-                const prepared = subagentRouting_1.subagentRouting.prepareRequest(geminiBody, (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name, requestedCustomModel?.name);
+                const prepared = subagentRouting_1.subagentRouting.prepareRequest(geminiBody, resolveSubagent, requestedCustomModel?.name);
                 const matchedCustomModel = prepared.modelName
                     ? (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, prepared.modelName)
                     : requestedCustomModel;
@@ -1518,7 +1537,7 @@ function handleRequest(req, res) {
                 proxyToGoogle(req, res, Buffer.from(JSON.stringify({ ...geminiBody, contents: prepared.body.contents, tools: prepared.body.tools })), hasSubagentTool(geminiBody)
                     ? {
                         context: withTierMap(prepared.context),
-                        resolve: (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector)?.name,
+                        resolve: resolveSubagent,
                     }
                     : undefined);
                 return;
