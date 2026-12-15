@@ -197,6 +197,37 @@ the same `ANTIGRAVITY_ADDON_STATE_DIR` to every run
 Otherwise a later run finds no restore data and reports the app as already
 patched.
 
+### Re-apply the patch after a Linux package upgrade
+
+A package upgrade (for example `pacman -Syu`) replaces `resources/` and removes
+the patch. While Antigravity keeps running, the addon checks its `app.asar` every
+five minutes and shows a notification once if the file was replaced by one
+without the patch. It does not stop, start or patch anything itself.
+
+To re-apply the patch automatically, use the pacman hook template in
+[`scripts/linux/antigravity-add-model.hook`](../scripts/linux/antigravity-add-model.hook):
+
+1. Build the checkout once (`npm ci --ignore-scripts && npm run build`). The
+   hook runs `deploy_linux.sh` from it, so keep it in place and update and
+   rebuild it as usual.
+2. Edit the template: the package name in `Target`, the checkout path, the
+   `--resources` path, and `ANTIGRAVITY_ADDON_STATE_DIR`. Use the same state
+   directory for your manual `sudo` runs, as described above.
+3. Copy it to `/etc/pacman.d/hooks/antigravity-add-model.hook`.
+
+The hook runs as root, so `node` must be on root's `PATH` (a system Node.js
+package, not one installed per user with a version manager). If it is not, put
+the full path in `Exec`, for example
+`/usr/bin/env PATH=/opt/node/bin:/usr/bin ANTIGRAVITY_ADDON_STATE_DIR=... /usr/bin/bash ...`.
+Other package managers have similar post-install hooks (for example apt's
+`DPkg::Post-Invoke` in `/etc/apt/apt.conf.d/`); they can run the same command.
+
+After an upgrade, restart Antigravity yourself. If you normally start it with
+extra flags, such as `--remote-debugging-port=0` for a companion plugin, reopen
+it with the same flags; plugins that depend on them fail silently otherwise. To
+see the flags of a running instance before you close it, run
+`tr '\0' ' ' < /proc/$(pgrep -o -f antigravity)/cmdline`.
+
 Versions up to 2.0.x kept this data inside the installation, in
 `resources/.antigravity-model-patch`. A full copy of the app in there made the
 Windows updater fail with "Could not close Antigravity" on paths longer than
