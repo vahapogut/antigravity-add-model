@@ -9,6 +9,7 @@ import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
 import log from 'electron-log';
+import { serveNativeQuotaAsset, clearNativeQuotaAssets } from './nativeFrontendQuota';
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -1988,6 +1989,7 @@ export async function startProxy(options: ProxyStartOptions = {}): Promise<numbe
     // Already-connected clients can pipeline another request while the listener drains.
     // Do not start new upstream work after cancellation has begun.
     if (rejectDuringShutdown(res)) return;
+    if (serveNativeQuotaAsset(req, res)) return;
     if (!options.handleManagement?.(req, res)) handleRequest(req, res);
   });
   server = newServer;
@@ -2024,6 +2026,7 @@ export function stopProxy(): Promise<void> {
     }
     stopCleanupInterval();
     stopCustomRequests();
+    clearNativeQuotaAssets();
     cloudCodeRouting?.clear();
     if (server) {
       const closingServer = server;

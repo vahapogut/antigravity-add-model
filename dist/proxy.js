@@ -52,6 +52,7 @@ const https = __importStar(require("https"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const electron_log_1 = __importDefault(require("electron-log"));
+const nativeFrontendQuota_1 = require("./nativeFrontendQuota");
 // ─── Imports ──────────────────────────────────────────────────────────────
 let server = null;
 let proxyPort = 0;
@@ -1696,6 +1697,8 @@ async function startProxy(options = {}) {
         // Do not start new upstream work after cancellation has begun.
         if (rejectDuringShutdown(res))
             return;
+        if ((0, nativeFrontendQuota_1.serveNativeQuotaAsset)(req, res))
+            return;
         if (!options.handleManagement?.(req, res))
             handleRequest(req, res);
     });
@@ -1734,6 +1737,7 @@ function stopProxy() {
         }
         (0, shared_1.stopCleanupInterval)();
         (0, customRequest_1.stopCustomRequests)();
+        (0, nativeFrontendQuota_1.clearNativeQuotaAssets)();
         cloudCodeRouting?.clear();
         if (server) {
             const closingServer = server;

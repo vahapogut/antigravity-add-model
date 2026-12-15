@@ -2,6 +2,7 @@
 import type { createModelManager } from './modelManagement';
 import { getDiagnostics, clearDiagnostics, getRecentModelNames } from './diagnostics';
 import * as path from 'node:path';
+import * as fs from 'node:fs';
 import { allocateModelIdentities } from './modelIdentity';
 import { nativeCatalogCapabilities, nativeModelExperiments, type CustomModelConfig } from './proxy/modelUtils';
 import { getContextInformation } from './chatContext';
@@ -9,7 +10,30 @@ import { getContextInformation } from './chatContext';
 export function createModelActions(
   manager: ReturnType<typeof createModelManager>,
 ): Record<string, (...args: unknown[]) => unknown> {
+  let quotaModelCache: { stamp: string; ids: number[] } | undefined;
+  const quotaStamp = () => [manager.store.filename, path.join(path.dirname(manager.store.filename), 'custom_model_identities.json')]
+    .map((file) => { const stat = fs.statSync(file); return `${stat.mtimeMs}:${stat.size}`; }).join('|');
   return {
+    'storage:get-external-quota-model-ids': () => {
+      try {
+        const stamp = quotaStamp();
+        if (quotaModelCache?.stamp === stamp) return quotaModelCache.ids;
+        const models = manager.store.list();
+        const identities = allocateModelIdentities(path.dirname(manager.store.filename), models);
+        const names = new Set(models.filter((model) => {
+          if (model.enabled === false || model.provider === 'google-cloudcode') return false;
+          try {
+            const url = new URL(model.apiUrl);
+            return ['http:', 'https:'].includes(url.protocol) &&
+              !/^(?:aicode|(?:daily-)?cloudcode-pa)\.googleapis\.com$/i.test(url.hostname);
+          } catch { return false; }
+        }).map((model) => model.name));
+        const ids = identities.filter((identity) => names.has(identity.name) && identity.placeholderValue !== undefined)
+          .map((identity) => identity.placeholderValue!);
+        quotaModelCache = { stamp: quotaStamp(), ids };
+        return ids;
+      } catch { quotaModelCache = undefined; return []; }
+    },
     'storage:get-custom-models': () => {
       const models = manager.store.list();
       const uniqueModels: typeof models = [];

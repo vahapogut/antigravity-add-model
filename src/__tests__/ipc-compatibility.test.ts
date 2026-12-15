@@ -251,6 +251,7 @@ describe('standalone custom model addon', () => {
   it('registers only addon storage channels and exposes no replacement renderer APIs', () => {
     const fixture = createFixture(true);
     expect([...fixture.handlers.keys()]).toEqual([
+      'storage:get-external-quota-model-ids',
       'storage:get-custom-models',
       'storage:save-custom-model',
       'storage:delete-custom-model',

@@ -1,3 +1,4 @@
+import * as nativeFrontendQuota from '../nativeFrontendQuota';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -122,6 +123,7 @@ async function proxyFixture(
     },
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './nativeFrontendQuota': nativeFrontendQuota,
     './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,

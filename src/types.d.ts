@@ -158,6 +158,7 @@ declare module 'electron' {
   };
 
   export const contextBridge: {
+    executeInMainWorld?: (script: { func: (value: number[]) => void; args: [number[]] }) => void;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     exposeInMainWorld(key: string, api: any): void;
   };
@@ -258,7 +259,7 @@ declare module 'electron' {
   export const session: {
     defaultSession: {
       webRequest: {
-        onBeforeRequest(callback: (details: { url: string }, cb: (arg: { cancel?: boolean }) => void) => void): void;
+        onBeforeRequest(callback: (details: { url: string; resourceType?: string; webContentsId?: number; frame?: { url: string }; webContents?: { getURL(): string } }, cb: (arg: { cancel?: boolean; redirectURL?: string }) => void) => void): void;
       };
       closeAllConnections(): Promise<void>;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

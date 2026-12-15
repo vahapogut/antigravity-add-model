@@ -1,3 +1,4 @@
+import * as nativeFrontendQuota from '../nativeFrontendQuota';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import { resetGoogleAccountState } from '../googleAccounts';
 import { clearDiagnostics, getDiagnostics } from '../diagnostics';
@@ -111,6 +112,7 @@ async function fixture(models: CustomModel[], fallback: string, addonSettingsVal
     },
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './nativeFrontendQuota': nativeFrontendQuota,
     './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,

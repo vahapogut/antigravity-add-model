@@ -1,3 +1,4 @@
+import * as nativeFrontendQuota from '../nativeFrontendQuota';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -129,6 +130,7 @@ async function fixture(options: ProxyStartOptions = {}, overrides: Record<string
     './proxy/cloudCodeRouting': {},
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './nativeFrontendQuota': nativeFrontendQuota,
     './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,

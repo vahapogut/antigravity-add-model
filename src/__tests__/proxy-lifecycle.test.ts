@@ -1,3 +1,4 @@
+import * as nativeFrontendQuota from '../nativeFrontendQuota';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import * as subagentRoutingModule from '../proxy/subagentRouting';
@@ -110,6 +111,7 @@ function fixture(fixed = true) {
     // These are the production marker parser and listener, with only the socket mocked.
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './nativeFrontendQuota': nativeFrontendQuota,
     './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort,

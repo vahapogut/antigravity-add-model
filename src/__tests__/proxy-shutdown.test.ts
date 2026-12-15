@@ -1,3 +1,4 @@
+import * as nativeFrontendQuota from '../nativeFrontendQuota';
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as http from 'node:http';
@@ -38,6 +39,7 @@ const dependencies: Record<string, unknown> = {
   './cryptoStore': {},
   './proxy/loopbackSecurity': loopbackSecurity,
   './addonSettings': addonSettings,
+    './nativeFrontendQuota': nativeFrontendQuota,
   './diagnostics': diagnosticsModule,
   './proxy/listen': listener,
 };

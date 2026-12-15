@@ -1,5 +1,5 @@
 /** Custom-model UI, appended to the vendor preload. Sandboxed preloads require Electron only. */
-import { ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
 
 interface CustomModelEntry {
   name: string;
@@ -109,6 +109,32 @@ const storageAPI = {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (typeof contextBridge?.executeInMainWorld === 'function') {
+    let busy = false;
+    const publish = (ids: number[]) => contextBridge.executeInMainWorld!({ func: (models: number[]) => {
+      const target = window as unknown as Record<string, unknown>;
+      const key = '__antigravityExternalQuotaModelsV1';
+      const previous = target[key];
+      if (Array.isArray(previous) && previous.join(',') === models.join(',')) return;
+      target[key] = Object.freeze(models);
+      window.dispatchEvent(new Event('antigravity-external-quota-models-changed'));
+    }, args: [ids] });
+    const publishQuotaModels = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const value: unknown = await ipcRenderer.invoke('storage:get-external-quota-model-ids');
+        const ids = Array.isArray(value) ? value.filter((id) => Number.isSafeInteger(id) && id > 0) : [];
+        publish(ids);
+      } catch {
+        try { publish([]); } catch { /* Unsupported bridge retains the original gate. */ }
+      }
+      finally { busy = false; }
+    };
+    void publishQuotaModels();
+    const timer = window.setInterval(() => { void publishQuotaModels(); }, 2000);
+    window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true });
+  }
   let modelList: CustomModelEntry[] = [];
   let renderVersion = 0;
   let searchTerm = '';

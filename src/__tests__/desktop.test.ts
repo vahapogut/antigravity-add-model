@@ -14,6 +14,7 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
   const stop = vi.fn().mockResolvedValue(undefined);
   const setLanguageServerPortResolver = vi.fn();
   const showErrorBox = vi.fn();
+  const nativeQuotaAsset = vi.fn().mockResolvedValue(undefined);
   const exported: { install?: (getPort: () => number) => void } = {};
   const dependencies = {
     electron: {
@@ -21,6 +22,7 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
       session: { defaultSession: { webRequest: { onBeforeRequest: (fn) => (intercept = fn) } } },
       dialog: { showErrorBox },
     },
+    './nativeFrontendQuota': { nativeQuotaAsset },
     './customIpc': { registerCustomModelHandlers: register },
     './proxy': { getProxyPort: () => proxyPort, stopProxy: stop, setLanguageServerPortResolver },
   };
@@ -34,6 +36,11 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
     stop,
     setLanguageServerPortResolver,
     showErrorBox,
+    nativeQuotaAsset,
+    async script(url: string, webContentsId = 1) {
+      const webContents = webContentsId === 1 ? { getURL: () => 'http://127.0.0.1:54322/c/test' } : undefined;
+      return await new Promise((resolve) => intercept!({ url, resourceType: 'script', webContentsId, webContents } as never, resolve as never));
+    },
     request(url: string) {
       const callback = vi.fn();
       intercept!({ url }, callback);
@@ -45,6 +52,16 @@ async function fixture(proxyPort = 50999, lsPort = 54321) {
 
 describe('additive desktop integration', () => {
   const route = '/exa.language_server_pb.LanguageServerService/';
+  it('repairs only a recognized script in the owning native window, preserving unknown scripts', async () => {
+    const f = await fixture();
+    const url = 'http://127.0.0.1:54322/main.js';
+    expect(await f.script(url)).toEqual({});
+    f.nativeQuotaAsset.mockResolvedValue('/nativeFrontendQuota/recognized.js');
+    expect(await f.script(url)).toEqual({ redirectURL: 'http://127.0.0.1:50999/nativeFrontendQuota/recognized.js' });
+    expect(await f.script('http://127.0.0.1:54323/main.js')).toEqual({});
+    expect(await f.script(url, 2)).toEqual({});
+    expect(f.nativeQuotaAsset).toHaveBeenCalledTimes(2);
+  });
 
   it('registers only once, redirects local model lists and leaves generation to the LS', async () => {
     const f = await fixture();

@@ -36,11 +36,44 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createModelActions = createModelActions;
 const diagnostics_1 = require("./diagnostics");
 const path = __importStar(require("node:path"));
+const fs = __importStar(require("node:fs"));
 const modelIdentity_1 = require("./modelIdentity");
 const modelUtils_1 = require("./proxy/modelUtils");
 const chatContext_1 = require("./chatContext");
 function createModelActions(manager) {
+    let quotaModelCache;
+    const quotaStamp = () => [manager.store.filename, path.join(path.dirname(manager.store.filename), 'custom_model_identities.json')]
+        .map((file) => { const stat = fs.statSync(file); return `${stat.mtimeMs}:${stat.size}`; }).join('|');
     return {
+        'storage:get-external-quota-model-ids': () => {
+            try {
+                const stamp = quotaStamp();
+                if (quotaModelCache?.stamp === stamp)
+                    return quotaModelCache.ids;
+                const models = manager.store.list();
+                const identities = (0, modelIdentity_1.allocateModelIdentities)(path.dirname(manager.store.filename), models);
+                const names = new Set(models.filter((model) => {
+                    if (model.enabled === false || model.provider === 'google-cloudcode')
+                        return false;
+                    try {
+                        const url = new URL(model.apiUrl);
+                        return ['http:', 'https:'].includes(url.protocol) &&
+                            !/^(?:aicode|(?:daily-)?cloudcode-pa)\.googleapis\.com$/i.test(url.hostname);
+                    }
+                    catch {
+                        return false;
+                    }
+                }).map((model) => model.name));
+                const ids = identities.filter((identity) => names.has(identity.name) && identity.placeholderValue !== undefined)
+                    .map((identity) => identity.placeholderValue);
+                quotaModelCache = { stamp: quotaStamp(), ids };
+                return ids;
+            }
+            catch {
+                quotaModelCache = undefined;
+                return [];
+            }
+        },
         'storage:get-custom-models': () => {
             const models = manager.store.list();
             const uniqueModels = [];

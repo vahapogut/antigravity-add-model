@@ -2,6 +2,7 @@
 import { app, dialog, session } from 'electron';
 import { registerCustomModelHandlers } from './customIpc';
 import { getProxyPort, setLanguageServerPortResolver, stopProxy } from './proxy';
+import { nativeQuotaAsset } from './nativeFrontendQuota';
 
 let installed = false;
 
@@ -19,6 +20,19 @@ export function install(getLanguageServerPort: () => number): void {
       const lsPort = getLanguageServerPort();
       if (!proxyPort || !lsPort) return callback({});
       const url = new URL(details.url);
+      if (details.resourceType === 'script' && url.pathname === '/main.js' && url.protocol === 'http:' &&
+        ['127.0.0.1', 'localhost'].includes(url.hostname)) {
+        try {
+          const ownerURL = details.frame?.url || details.webContents?.getURL();
+          if (ownerURL && new URL(ownerURL).origin === url.origin) {
+            void nativeQuotaAsset(details.url).then((path) => {
+              if (path) console.info('[Model Patch] Applied verified custom-orchestrator quota guard');
+              callback(path ? { redirectURL: `http://127.0.0.1:${proxyPort}${path}` } : {});
+            }, () => callback({}));
+            return;
+          }
+        } catch { /* Unidentified windows keep their original vendor script. */ }
+      }
       if (
         !['http:', 'https:'].includes(url.protocol) ||
         !['127.0.0.1', 'localhost'].includes(url.hostname) ||

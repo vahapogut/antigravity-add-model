@@ -5,6 +5,7 @@ exports.install = install;
 const electron_1 = require("electron");
 const customIpc_1 = require("./customIpc");
 const proxy_1 = require("./proxy");
+const nativeFrontendQuota_1 = require("./nativeFrontendQuota");
 let installed = false;
 function install(getLanguageServerPort) {
     if (installed)
@@ -21,6 +22,21 @@ function install(getLanguageServerPort) {
             if (!proxyPort || !lsPort)
                 return callback({});
             const url = new URL(details.url);
+            if (details.resourceType === 'script' && url.pathname === '/main.js' && url.protocol === 'http:' &&
+                ['127.0.0.1', 'localhost'].includes(url.hostname)) {
+                try {
+                    const ownerURL = details.frame?.url || details.webContents?.getURL();
+                    if (ownerURL && new URL(ownerURL).origin === url.origin) {
+                        void (0, nativeFrontendQuota_1.nativeQuotaAsset)(details.url).then((path) => {
+                            if (path)
+                                console.info('[Model Patch] Applied verified custom-orchestrator quota guard');
+                            callback(path ? { redirectURL: `http://127.0.0.1:${proxyPort}${path}` } : {});
+                        }, () => callback({}));
+                        return;
+                    }
+                }
+                catch { /* Unidentified windows keep their original vendor script. */ }
+            }
             if (!['http:', 'https:'].includes(url.protocol) ||
                 !['127.0.0.1', 'localhost'].includes(url.hostname) ||
                 Number(url.port) !== lsPort) {
