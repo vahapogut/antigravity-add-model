@@ -1,4 +1,6 @@
 import * as googlePoolFailover from '../proxy/googlePoolFailover';
+import { resetGoogleAccountState } from '../googleAccounts';
+import { clearDiagnostics, getDiagnostics } from '../diagnostics';
 import * as loopbackSecurity from '../proxy/loopbackSecurity';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -21,6 +23,7 @@ import * as subagentModels from '../proxy/subagentModels';
 import * as nativeSubagentResponse from '../proxy/nativeSubagentResponse';
 import { validateCustomModel } from '../schemaValidator';
 import * as addonSettings from '../addonSettings';
+import * as diagnosticsModule from '../diagnostics';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -101,9 +104,14 @@ async function fixture(models: CustomModel[], fallback: string, addonSettingsVal
     './proxy/customRequest': customRequest,
     './modelStore': { readModelConfig: () => models.map((model) => ({ ...model })) },
     './schemaValidator': { validateCustomModel },
-    './cryptoStore': { decryptModels: (values: CustomModel[]) => values, removePlaintextBackup: () => false },
+    './cryptoStore': {
+      decryptModels: (values: CustomModel[]) => values,
+      decryptString: (value: string) => value,
+      removePlaintextBackup: () => false,
+    },
     './proxy/loopbackSecurity': loopbackSecurity,
     './addonSettings': addonSettings,
+    './diagnostics': diagnosticsModule,
     './proxy/listen': {
       getRequiredProxyPort: () => undefined,
       listenProxy: (server: http.Server) => listenProxy(server, 0),
@@ -979,6 +987,207 @@ describe('built-in parent to custom subagent through native Google HTTP forwardi
     expect(await result.text()).toContain('CHILD OK');
     expect(upstream.requests).toHaveLength(1);
     expect(upstream.requests[0].model).toBe('child');
+  });
+
+  it('routes an @alias from addon_settings.json and rejects an unknown one before forwarding', async () => {
+    const builtin = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: '@review', Prompt: 'Aliased task' }],
+    });
+    const upstream = await providerFixture(() => undefined);
+    const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url, {
+      modelAliases: { '@review': 'models/child' },
+    });
+    const response = await nativeRequest(proxy, 'cloud-code', false, 'alias-parent');
+    expect(response.status).toBe(200);
+    const payload = JSON.parse(await response.text()) as Payload;
+    const [call] = ((payload.response || payload).candidates || [])
+      .flatMap((candidate) => candidate.content?.parts || [])
+      .flatMap((part) => (part.functionCall ? [part.functionCall] : []));
+    expect(call?.args.Subagents[0].Model).toBe('inherit');
+    const result = await nativeRequest(proxy, 'cloud-code', false, 'alias-child', call.args.Subagents[0].Prompt);
+    expect(result.status).toBe(200);
+    expect(upstream.requests).toHaveLength(1);
+    expect(upstream.requests[0].model).toBe('child');
+
+    const unknown = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: '@missing', Prompt: 'Unknown alias task' }],
+    });
+    const second = await fixture([model(upstream.url, 'openai', 'child')], unknown.url, {
+      modelAliases: { '@review': 'models/child' },
+    });
+    const rejected = await nativeRequest(second, 'cloud-code', false, 'alias-parent-2');
+    expect(await rejected.text()).toContain('modelAliases');
+    expect(upstream.requests).toHaveLength(1);
+  });
+
+  describe('native requests in Diagnostics (#114)', () => {
+    const exhausted = JSON.stringify({
+      error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exhausted' },
+    });
+    const nativeEntries = () => getDiagnostics().requests.filter((entry) => entry.kind === 'native');
+
+    it.each(['cloud-code', 'standard'] as const)(
+      'records a forwarded %s request with its model and route',
+      async (transport) => {
+        clearDiagnostics();
+        const builtin = await nativeFixture({ transport, stream: false });
+        const upstream = await providerFixture(() => undefined);
+        const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url);
+        const response = await nativeRequest(proxy, transport, false, 'recorded-native');
+        expect(response.status).toBe(200);
+        await response.text();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(nativeEntries()).toEqual([
+          expect.objectContaining({
+            model: 'gemini-native-pro',
+            provider: 'google',
+            route: 'google',
+            outcome: 'succeeded',
+            status: 200,
+          }),
+        ]);
+      },
+    );
+
+    it('records a Google quota error as a failed native request', async () => {
+      clearDiagnostics();
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status: 429, wire: exhausted });
+      const upstream = await providerFixture(() => undefined);
+      const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url);
+      const response = await nativeRequest(proxy, 'cloud-code', false, 'quota-native');
+      expect(response.status).toBe(429);
+      await response.text();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(nativeEntries()).toEqual([expect.objectContaining({ outcome: 'failed', status: 429, route: 'google' })]);
+    });
+
+    it('records a request the account pool answered with the account-pool route', async () => {
+      clearDiagnostics();
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status: 429, wire: exhausted });
+      const standby = await nativeFixture({ transport: 'cloud-code', stream: false });
+      const upstream = await providerFixture(() => undefined);
+      const pool = {
+        ...model(standby.url, 'google-cloudcode' as Provider, 'pool'),
+        externalModelName: 'gemini-native-pro',
+        googlePool: { nativeFailoverEnabled: true, maxConcurrency: 1 },
+        googleAccounts: [{ id: 'standby', accessToken: 'token-standby' }],
+        encryptedGoogleAccounts: true,
+      } as CustomModel;
+      const proxy = await fixture([model(upstream.url, 'openai', 'child'), pool], builtin.url);
+      try {
+        const response = await nativeRequest(proxy, 'cloud-code', false, 'pooled-native');
+        expect(response.status).toBe(200);
+        await response.text();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(standby.requests).toHaveLength(1);
+        expect(nativeEntries()).toEqual([
+          expect.objectContaining({ outcome: 'succeeded', status: 200, route: 'account-pool' }),
+        ]);
+      } finally {
+        resetGoogleAccountState();
+      }
+    });
+
+    it('records the asked-for native model on a child routed to a custom model', async () => {
+      clearDiagnostics();
+      const builtin = await nativeFixture({
+        transport: 'cloud-code',
+        stream: false,
+        invocations: [{ Model: 'models/child', Prompt: 'Routed child task' }],
+      });
+      const upstream = await providerFixture(() => undefined);
+      const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url);
+      const parent = await nativeRequest(proxy, 'cloud-code', false, 'diag-parent');
+      const payload = JSON.parse(await parent.text()) as Payload;
+      const [call] = ((payload.response || payload).candidates || [])
+        .flatMap((candidate) => candidate.content?.parts || [])
+        .flatMap((part) => (part.functionCall ? [part.functionCall] : []));
+      const child = await nativeRequest(proxy, 'cloud-code', false, 'diag-child', call.args.Subagents[0].Prompt);
+      await child.text();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(getDiagnostics().requests.find((entry) => entry.kind === 'request')).toMatchObject({
+        model: 'models/child',
+        requestedModel: 'gemini-native-pro',
+      });
+    });
+  });
+
+  describe('native overflow model (#113)', () => {
+    const exhausted = JSON.stringify({
+      error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exhausted' },
+    });
+
+    it.each(['cloud-code', 'standard'] as const)(
+      'sends a native %s request to the overflow model after a Google quota error and records it',
+      async (transport) => {
+        clearDiagnostics();
+        const builtin = await nativeFixture({ transport, stream: false, status: 429, wire: exhausted });
+        const upstream = await providerFixture(() => undefined);
+        const proxy = await fixture([model(upstream.url, 'openai', 'overflow')], builtin.url, {
+          modelAliases: { '@spare': 'models/overflow' },
+          nativeOverflowModel: '@spare',
+        });
+        const response = await nativeRequest(proxy, transport, false, 'overflow-parent');
+        expect(response.status).toBe(200);
+        await response.text();
+        expect(builtin.requests).toHaveLength(1);
+        expect(upstream.requests).toHaveLength(1);
+        expect(upstream.requests[0].model).toBe('overflow');
+        expect(getDiagnostics().requests[0]).toMatchObject({
+          model: 'models/overflow',
+          overflowFrom: 'gemini-native-pro',
+        });
+      },
+    );
+
+    it('overflows only after the account pool for the native model gave up', async () => {
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status: 429, wire: exhausted });
+      const upstream = await providerFixture(() => undefined);
+      const pool = {
+        ...model(builtin.url, 'google-cloudcode' as Provider, 'pool'),
+        externalModelName: 'gemini-native-pro',
+        googlePool: { nativeFailoverEnabled: true, maxConcurrency: 1 },
+        googleAccounts: [{ id: 'standby', accessToken: 'token-standby' }],
+        // The fixture's crypto store passes models through unchanged.
+        encryptedGoogleAccounts: true,
+      } as CustomModel;
+      const proxy = await fixture([model(upstream.url, 'openai', 'overflow'), pool], builtin.url, {
+        nativeOverflowModel: 'models/overflow',
+      });
+      try {
+        const response = await nativeRequest(proxy, 'cloud-code', false, 'pool-parent');
+        expect(response.status).toBe(200);
+        await response.text();
+        expect(builtin.requests).toHaveLength(2);
+        expect(upstream.requests).toHaveLength(1);
+      } finally {
+        resetGoogleAccountState();
+      }
+    });
+
+    it.each([
+      ['a 403', 403, exhausted, { nativeOverflowModel: 'models/overflow' }],
+      [
+        'a 400 that is not a quota error',
+        400,
+        '{"error":{"status":"INVALID_ARGUMENT"}}',
+        { nativeOverflowModel: 'models/overflow' },
+      ],
+      ['a missing overflow model', 429, exhausted, { nativeOverflowModel: 'models/removed' }],
+      ['no setting', 429, exhausted, {}],
+    ])("keeps Google's error for %s", async (_label, status, wire, settings) => {
+      const builtin = await nativeFixture({ transport: 'cloud-code', stream: false, status, wire });
+      const upstream = await providerFixture(() => undefined);
+      const proxy = await fixture([model(upstream.url, 'openai', 'overflow')], builtin.url, settings);
+      const response = await nativeRequest(proxy, 'cloud-code', false, 'kept-error');
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe(wire);
+      expect(upstream.requests).toHaveLength(0);
+    });
   });
 
   it('rewrites wrapped SSE split inside UTF-8, CRLF delimiters and multiline data fields', async () => {

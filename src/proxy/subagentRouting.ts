@@ -64,7 +64,7 @@ interface Binding {
 const TIERS = new Set(['inherit', 'flash_lite', 'flash', 'pro']);
 const MARKER = /\[antigravity-subagent-route:([0-9a-f-]{36})\]/g;
 const DESCRIPTION =
-  'Model for this subagent: inherit (default), flash_lite, flash, or pro, or the exact saved name of an enabled custom model configured in Antigravity. Display labels and unconfigured model names are not accepted.';
+  'Model for this subagent: inherit (default), flash_lite, flash, or pro, the exact saved name of an enabled custom model configured in Antigravity, or an @alias defined for one. Display labels and unconfigured model names are not accepted.';
 
 function object(value: unknown): JsonObject | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : undefined;
@@ -276,7 +276,12 @@ export class SubagentRoutingBridge {
   private requireModel(name: string, resolve: SubagentModelResolver): string {
     const selected = resolve(name);
     if (!selected)
-      throw new SubagentRoutingError('The requested subagent model is not an enabled configured custom model.', 400);
+      throw new SubagentRoutingError(
+        name.startsWith('@')
+          ? 'The requested model alias is not defined in modelAliases in addon_settings.json, or its target is not an enabled configured custom model.'
+          : 'The requested subagent model is not an enabled configured custom model.',
+        400,
+      );
     return selected;
   }
 

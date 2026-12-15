@@ -351,7 +351,8 @@ selections produce an error instead of silently choosing another model.
 Under a built-in parent, those native values can be mapped to custom models with
 `subagentTierMap` in [addon settings](#map-native-subagent-tiers-to-custom-models),
 so a child doesn't use Google quota when the parent forgets to name a custom
-model or a built-in command asks for `flash`.
+model or a built-in command asks for `flash`. Instead of a saved name, `Model` can
+also be an `@` alias from [`modelAliases`](#model-aliases), such as `@review`.
 
 The proxy gives each custom-model spawn its own temporary routing marker. The
 child's first request can select its model before the parent receives the tool
@@ -596,6 +597,17 @@ it. Usage belongs to the final attempted model; earlier failed retry/fallback
 attempts are excluded from token totals. Elapsed time covers the whole request.
 Prompt text, response text, request URLs and credentials are not retained.
 
+Native generation requests that the proxy forwards to Google are listed too, so
+you can tell which requests used Google quota and which ran on a custom model.
+Each shows the native model it asked for and where it went: **Native request sent
+to Google**, or **through the account pool** when [Native Google request
+fallback](#google-cloud-code-account-pools) answered it. Google does not report
+token usage to the proxy for these, so their usage is unknown. A custom model
+request that asked for a different model, such as a subagent routed from a native
+tier or a native picker entry, shows **Asked for &lt;model&gt;**, and a request sent
+to the [native overflow model](#native-overflow-model) shows **Overflow from
+&lt;native model&gt;**.
+
 **Test generation (uses quota)** in the model editor sends the fixed prompt
 `Reply with OK.` with a 1024-token output budget, a 30-second limit, no tools,
 retries or fallback models. It exercises the same request translation as normal
@@ -653,7 +665,58 @@ keeps today's behavior: `inherit` follows the parent and explicit tiers stay
 native. Tiers without an entry stay native. A mapped child is routed like an
 explicit custom selection, including the output-limit cap for children of built-in
 parents, and the parent's history keeps the tier it asked for. A missing or
-disabled target is an error, as for an explicit selection.
+disabled target is an error, as for an explicit selection. A value can also be
+an `@` alias from `modelAliases`.
+
+### Model aliases
+
+`modelAliases` gives saved custom models short names that start with `@`, so rules
+in `GEMINI.md` don't break when a model is renamed or replaced:
+
+```json
+{
+  "modelAliases": {
+    "@review": "models/local-large",
+    "@cheap": "models/local-small"
+  }
+}
+```
+
+Aliases work in `invoke_subagent` `Model`, in `subagentTierMap` values and in the
+`delegate_to_model` tool. An alias starts with `@` followed by letters, digits,
+`.`, `_` or `-`, and its target is an exact saved model name (not another alias).
+An unknown alias, or one whose target is missing or disabled, is an error; nothing
+falls back to another model. The parent's history keeps the alias it used.
+
+To see where each alias points, check `main.log`: the proxy logs
+`[Proxy] Model aliases: @review -> models/local-large, ...` when the list changes.
+`list_custom_models` also returns the aliases whose target is enabled, with their
+targets.
+
+### Native overflow model
+
+`nativeOverflowModel` names a saved custom model (or an `@` alias) that takes a
+native generation request when Google refuses it for quota:
+
+```json
+{ "nativeOverflowModel": "models/local-large" }
+```
+
+The switch happens only when all of these hold:
+
+- Google answered with HTTP 429 or a `RESOURCE_EXHAUSTED` status. A 403 always
+  reaches Antigravity, because it usually means a permission, project or
+  eligibility problem that switching would hide.
+- The [Native Google request fallback](#google-cloud-code-account-pools) account pool, if one is
+  set up for that model, has tried its accounts and given up.
+- Nothing has reached Antigravity yet, so the reply comes entirely from one model.
+
+The proxy then sends the same request to the overflow model and logs
+`[Proxy] Native overflow: <native model> hit a Google quota error; sending this
+request to <model>.` The Diagnostics entry for that request shows
+**Overflow from &lt;native model&gt;**. The response text is not marked, so nothing
+extra ends up in the conversation history. If the overflow model is missing or
+disabled, Google's quota error reaches Antigravity as before.
 
 ## Credentials and data
 

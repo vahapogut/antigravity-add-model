@@ -59,8 +59,10 @@ export interface ProxyStartOptions {
     /** IDE account bootstrap uses PROD, then the account's declared Cloud Code tier. */
     ideCloudCodeRouting?: boolean;
 }
+import { type AddonSettings } from './addonSettings';
 /** Registered by the desktop with its own live language-server port getter. */
 export declare function setLanguageServerPortResolver(resolve: () => number | undefined): void;
+export declare function loadAddonSettings(): AddonSettings;
 export declare function loadCustomModels(): CustomModel[];
 export declare function startProxy(options?: ProxyStartOptions): Promise<number>;
 export declare function stopProxy(): Promise<void>;

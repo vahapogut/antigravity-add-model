@@ -4,7 +4,12 @@ exports.resolveConfiguredSubagentModel = resolveConfiguredSubagentModel;
 const modelCatalog_1 = require("./modelCatalog");
 const lastSegment = (value) => value.slice(value.lastIndexOf('/') + 1);
 /** Resolve saved names first; ambiguous aliases and disabled entries never select another model. */
-function resolveConfiguredSubagentModel(models, selector) {
+function resolveConfiguredSubagentModel(models, selector, aliases = {}) {
+    // `@` names are reserved for modelAliases in addon settings (#113); an unknown one selects nothing.
+    if (selector.startsWith('@')) {
+        const target = Object.prototype.hasOwnProperty.call(aliases, selector) ? aliases[selector] : undefined;
+        return target && !target.startsWith('@') ? resolveConfiguredSubagentModel(models, target) : undefined;
+    }
     const exact = models.find((model) => model.name === selector);
     if (exact)
         return exact.enabled !== false ? exact : undefined;

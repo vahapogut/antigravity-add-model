@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
   attemptGooglePoolFailover,
   isGoogleQuotaFailure,
+  isNativeOverflowFailure,
   resolveGoogleFailoverPool,
   type PoolFailoverOptions,
 } from '../proxy/googlePoolFailover';
@@ -115,6 +116,20 @@ describe('native Google account failover', () => {
         Buffer.from('{"model":"claude-sonnet"}'),
       ),
     ).toBeUndefined();
+  });
+  it('lets only 429 or RESOURCE_EXHAUSTED reach the native overflow, never a 403', () => {
+    const exhausted = '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}';
+    expect(isNativeOverflowFailure(429, 'not json')).toBe(true);
+    expect(isNativeOverflowFailure(400, exhausted)).toBe(true);
+    expect(isNativeOverflowFailure(403, exhausted)).toBe(false);
+    const reasonOnly = JSON.stringify({
+      error: {
+        status: 'FAILED_PRECONDITION',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'QUOTA_EXCEEDED' }],
+      },
+    });
+    expect(isNativeOverflowFailure(400, reasonOnly)).toBe(false);
+    expect(isNativeOverflowFailure(400, '{"error":{"status":"INVALID_ARGUMENT"}}')).toBe(false);
   });
   it('recognizes only structured quota diagnoses for HTTP 400', () => {
     expect(isGoogleQuotaFailure(400, quotaError)).toBe(true);

@@ -37,6 +37,7 @@ async function fixture() {
     result: structuredClone(answer) as any, status: 200, raw: undefined as string | undefined,
     models: [{ name: 'models/fixture-child', displayName: 'Fixture child', description: 'Independent model', apiKey: 'never-return-model-api-key' }],
     hold: false, entered: deferred(), disconnected: deferred(), healthRequests: 0,
+    aliases: undefined as unknown,
   };
   const server = http.createServer(async (req, res) => {
     let text = ''; for await (const chunk of req) text += chunk;
@@ -49,7 +50,7 @@ async function fixture() {
     } else if (req.url?.startsWith('/_addon/delegation/models')) {
       const cursor = Number(new URL(req.url, 'http://127.0.0.1').searchParams.get('cursor') || 0);
       const nextCursor = cursor + 100 < f.models.length ? cursor + 100 : undefined;
-      res.end(JSON.stringify({ mode: 'text-only', models: f.models.slice(cursor, cursor + 100), nextCursor }));
+      res.end(JSON.stringify({ mode: 'text-only', models: f.models.slice(cursor, cursor + 100), aliases: f.aliases, nextCursor }));
     } else if (req.url === '/_addon/delegation/run') {
       if (!f.models.some((model) => model.name === JSON.parse(text).model)) {
         res.statusCode = 400; res.end(JSON.stringify({ error: `Unknown model. Private diagnostic: ${state.token}` })); return;
@@ -110,6 +111,21 @@ describe('custom model delegation MCP', () => {
     expect(connected.stderr()).toBe('');
     expect(connected.errors).toEqual([]);
     expect(f.requests.map((request) => request.url)).toEqual(['/_addon/health', '/_addon/delegation/models']);
+  });
+
+  it('lists @aliases with their targets and refuses a malformed alias list', async () => {
+    const f = await fixture();
+    f.aliases = [{ name: '@review', target: 'models/fixture-child' }];
+    const connected = await connect(f.dataDirectory);
+    const tools = await connected.client.listTools();
+    expect(JSON.stringify(tools.tools[1].inputSchema)).toContain('@alias');
+    const listed = await connected.client.callTool({ name: 'list_custom_models', arguments: {} });
+    expect(listed.isError).toBeUndefined();
+    expect(JSON.stringify(listed)).toContain('@review');
+    f.aliases = [{ name: 'review', target: 'models/fixture-child' }];
+    const malformed = await connected.client.callTool({ name: 'list_custom_models', arguments: {} });
+    expect(malformed.isError).toBe(true);
+    expect(JSON.stringify(malformed)).toContain('invalid model alias list');
   });
 
   it('delegates an exact saved name and returns text, finish reason and numeric usage', async () => {

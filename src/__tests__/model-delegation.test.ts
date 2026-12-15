@@ -30,6 +30,7 @@ describe('explicit text-only model delegation through the real provider pipeline
   let disconnected: number;
   let requests: Record<string, unknown>[];
   let upstreamReply: Record<string, unknown>;
+  let aliases: Record<string, string>;
   beforeEach(async () => {
     requests = [];
     upstreamStatus = 200;
@@ -71,7 +72,11 @@ describe('explicit text-only model delegation through the real provider pipeline
         circuitBreaker: { enabled: false },
       },
     ];
-    const handler = createModelDelegation(() => models);
+    aliases = {};
+    const handler = createModelDelegation(
+      () => models,
+      () => aliases,
+    );
     endpoint = await listen((req, res) => {
       if (!handler(req, res)) {
         res.writeHead(404);
@@ -94,6 +99,25 @@ describe('explicit text-only model delegation through the real provider pipeline
       mode: 'text-only',
       models: [{ name: 'models/child', displayName: 'Child', description: 'Custom worker' }],
     });
+    expect(requests).toHaveLength(0);
+  });
+  it('runs an @alias on its saved model and lists aliases with enabled targets on the first page', async () => {
+    models.push({ ...models[0], name: 'models/disabled', enabled: false });
+    aliases = { '@review': 'models/child', '@off': 'models/disabled' };
+    const listed = await (await fetch(`${endpoint}/_addon/delegation/models`)).json();
+    expect(listed.aliases).toEqual([{ name: '@review', target: 'models/child' }]);
+    const response = await run({ model: '@review', prompt: 'aliased task' });
+    expect(response.status).toBe(200);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ model: 'upstream-child' });
+  });
+  it('rejects an unknown alias or one whose target is disabled without calling a provider', async () => {
+    models.push({ ...models[0], name: 'models/disabled', enabled: false });
+    aliases = { '@off': 'models/disabled' };
+    const unknown = await run({ model: '@review', prompt: 'task' });
+    expect(unknown.status).toBe(400);
+    expect(JSON.stringify(await unknown.json())).toContain('modelAliases');
+    expect((await run({ model: '@off', prompt: 'task' })).status).toBe(400);
     expect(requests).toHaveLength(0);
   });
   it('uses the exact requested model, returns a real result and keeps separate requests isolated', async () => {
