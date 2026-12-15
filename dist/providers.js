@@ -52,7 +52,7 @@ function getProvider(id) {
 }
 // OpenCode documents free chat requests without Authorization and asks external
 // coding agents to identify themselves, rather than impersonating its own CLI.
-exports.OPENCODE_USER_AGENT = 'antigravity-add-model/2.0.1';
+exports.OPENCODE_USER_AGENT = 'antigravity-add-model/2.2.0';
 function isOpencodeProvider(provider) {
     return ['opencode', 'zen', 'opencode-go'].includes(provider || '');
 }
