@@ -8,6 +8,7 @@ exports.effortGroupConflicts = effortGroupConflicts;
 exports.matchesModelSlug = matchesModelSlug;
 exports.fallbackModelDisplayName = fallbackModelDisplayName;
 exports.catalogDisplayNames = catalogDisplayNames;
+exports.mergeAICodeOrchestratorModelRoles = mergeAICodeOrchestratorModelRoles;
 exports.mergeOrchestratorModelRoles = mergeOrchestratorModelRoles;
 exports.mergeCloudCodeCatalog = mergeCloudCodeCatalog;
 exports.withEffortGroups = withEffortGroups;
@@ -117,6 +118,27 @@ function catalogDisplayNames(models, upstream = {}) {
         labels.set(model.name, label);
     }
     return labels;
+}
+/** AICode wraps the same role flag in its experiment configuration. */
+function mergeAICodeOrchestratorModelRoles(upstream, roles) {
+    if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
+        return { changed: false, payload: upstream };
+    }
+    const root = upstream;
+    const configKey = 'experiment_config' in root ? 'experiment_config' : 'experimentConfig';
+    const raw = root[configKey];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { changed: false, payload: upstream };
+    }
+    const config = raw;
+    const flagsKey = 'experiment_flags' in config ? 'experiment_flags' : 'experimentFlags';
+    const merged = mergeOrchestratorModelRoles({ flags: config[flagsKey] }, roles);
+    if (!merged.changed)
+        return { changed: false, payload: upstream };
+    return {
+        changed: true,
+        payload: { ...root, [configKey]: { ...config, [flagsKey]: merged.payload.flags } },
+    };
 }
 /**
  * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a

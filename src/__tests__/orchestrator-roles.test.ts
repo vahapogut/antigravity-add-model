@@ -344,6 +344,58 @@ describe('Cloud Code /v1internal:listExperiments proxy boundary', () => {
     ...extra,
   });
 
+  it('isolates the AICode prefix from ordinary Gemini requests and preserves query parameters', async () => {
+    const upstream = await serve((req, res) => {
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ path: req.url }));
+    });
+    const proxy = await proxyFixture(upstream, []);
+    await post(`${proxy.url}/aicode/v1alpha:other?version=1`);
+    await post(`${proxy.url}/v1beta/cachedContents`);
+    await post(`${proxy.url}/v1beta/files`);
+    expect(proxy.forwarded.map((entry) => entry.target)).toEqual([
+      'https://aicode.googleapis.com/v1alpha:other?version=1',
+      'https://generativelanguage.googleapis.com/v1beta/cachedContents',
+      'https://generativelanguage.googleapis.com/v1beta/files',
+    ]);
+  });
+
+  it('merges only opted-in AICode roles and passes unexpected flags through unchanged', async () => {
+    const ok = {
+      experiment_config: {
+        experiment_flags: [
+          { name: 'unrelated', bool_value: true },
+          { name: 'orchestrator-model-roles', string_value: '{"orchestrators":["native"],"executors":["native"]}' },
+        ],
+      },
+    };
+    const missing = { experimentConfig: { experimentFlags: [{ name: 'unrelated' }] } };
+    const broken = { experimentConfig: { experimentFlags: [{ name: 'orchestrator-model-roles', stringValue: 'bad' }] } };
+    const upstream = await serve((req, res) => {
+      const payload = req.url?.endsWith('missing') ? missing : req.url?.endsWith('broken') ? broken : ok;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    });
+    const ordinary = makeModel('models/ordinary', 'ordinary');
+    const configUrl = '/aicode/v1alpha:fetchConfig';
+    const without = await proxyFixture(upstream, [ordinary]);
+    expect(await (await fetch(without.url + configUrl)).json()).toEqual(ok);
+    const withOptIn = await proxyFixture(upstream, [
+      ordinary,
+      makeModel('models/local-orchestrator', 'local-orchestrator', { nativeRoles: ['orchestrator'] }),
+    ]);
+    const body = await (await fetch(withOptIn.url + configUrl)).json();
+    const flags = body.experiment_config.experiment_flags;
+    expect(flags[0]).toEqual(ok.experiment_config.experiment_flags[0]);
+    const roles = JSON.parse(flags[1].string_value);
+    expect(roles.orchestrators).toHaveLength(2);
+    expect(roles.orchestrators[0]).toBe('native');
+    expect(roles.executors).toEqual(['native']);
+    expect(await (await fetch(withOptIn.url + configUrl + '?case=missing')).text()).toBe(JSON.stringify(missing));
+    expect(await (await fetch(withOptIn.url + configUrl + '?case=broken')).text()).toBe(JSON.stringify(broken));
+  });
+
   it('forwards /v1internal:listExperiments untouched when no enabled model opts in', async () => {
     const rawUpstream = JSON.stringify({
       flags: [

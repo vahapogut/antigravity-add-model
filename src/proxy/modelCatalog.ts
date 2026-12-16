@@ -130,6 +130,30 @@ export interface OrchestratorRoleIds {
   executors: string[];
 }
 
+/** AICode wraps the same role flag in its experiment configuration. */
+export function mergeAICodeOrchestratorModelRoles(
+  upstream: unknown,
+  roles: OrchestratorRoleIds,
+): { changed: boolean; payload: unknown } {
+  if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) {
+    return { changed: false, payload: upstream };
+  }
+  const root = upstream as Record<string, unknown>;
+  const configKey = 'experiment_config' in root ? 'experiment_config' : 'experimentConfig';
+  const raw = root[configKey];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { changed: false, payload: upstream };
+  }
+  const config = raw as Record<string, unknown>;
+  const flagsKey = 'experiment_flags' in config ? 'experiment_flags' : 'experimentFlags';
+  const merged = mergeOrchestratorModelRoles({ flags: config[flagsKey] }, roles);
+  if (!merged.changed) return { changed: false, payload: upstream };
+  return {
+    changed: true,
+    payload: { ...root, [configKey]: { ...config, [flagsKey]: (merged.payload as { flags: unknown[] }).flags } },
+  };
+}
+
 /**
  * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
  * Cloud Code `ListExperimentsResponse` without touching any other flag or order.

@@ -133,8 +133,25 @@ describe('vendor runtime adapter', () => {
     expect(result.args).not.toContain('--csrf_token');
     expect(result.args.join(' ')).not.toContain('fixture-csrf');
     expect(result.args.join(' ')).not.toContain('fixture-bridge-token');
-    expect(result.env).toEqual({ VENDOR_ENV: 'preserved', ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf' });
+    expect(result.env).toEqual({
+      VENDOR_ENV: 'preserved',
+      ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf',
+      AICODE_ENDPOINT_URL: 'http://localhost:61001/aicode',
+    });
     expect(result.stdin).toBe('fixture-bridge-token');
+  });
+
+  it('preserves an explicit AICode endpoint and does not change WSL environments', async () => {
+    const explicit = sharedLsServer.replace(
+      '...loginShellEnv, ANTIGRAVITY_SERVER_CSRF_TOKEN:',
+      "...loginShellEnv, AICODE_ENDPOINT_URL: 'https://example.test/existing', ANTIGRAVITY_SERVER_CSRF_TOKEN:",
+    );
+    const configured = await serverFixture(explicit, sharedLsDefaults).exports.startLanguageServer(60123, 'csrf');
+    expect(configured.env?.AICODE_ENDPOINT_URL).toBe('https://example.test/existing');
+    const remote = await serverFixture(sharedLsServer, sharedLsDefaults).exports.startLanguageServer(60123, 'csrf', {
+      wsl: { distro: 'Ubuntu' },
+    });
+    expect(remote.env?.AICODE_ENDPOINT_URL).toBeUndefined();
   });
 
   it('leaves shared vendor endpoints intact for WSL, including after a local launch', async () => {
