@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest a new feature or a change in behavior.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: How should it work? Settings, defaults and examples help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: Anything you tried or considered.
+  - type: input
+    id: edition
+    attributes:
+      label: Antigravity edition and version
+      placeholder: e.g. standalone 2.40.1, IDE 2.10.0
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      description: See [Scope in CONTRIBUTING.md](https://github.com/vahapogut/antigravity-add-model/blob/main/CONTRIBUTING.md#scope).
+      options:
+        - label: I'd like to send a pull request for this.
