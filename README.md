@@ -24,7 +24,8 @@
   <a href="#quick-links">Quick links</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#documentation">Documentation</a> ·
-  <a href="https://github.com/vahapogut/antigravity-add-model/issues/new">Report an issue</a>
+  <a href="https://github.com/vahapogut/antigravity-add-model/issues/new/choose">Report an issue</a> ·
+  <a href="https://github.com/sponsors/vahapogut">Sponsor</a>
 </p>
 
 ---
@@ -380,5 +381,7 @@ For a new provider, start with [the desktop preset catalog](src/providers.ts), [
 Antigravity logo from [Google's official press assets](https://antigravity.google/press).
 
 Maintained by **[vahapogut](https://github.com/vahapogut)** · [LinkedIn](https://www.linkedin.com/in/abdulvahap-ogut-343992398/)
+
+If the addon saves you time, you can support its maintenance through [GitHub Sponsors](https://github.com/sponsors/vahapogut).
 
 <p align="center"><a href="#quick-links">↑ Back to quick links</a></p>
