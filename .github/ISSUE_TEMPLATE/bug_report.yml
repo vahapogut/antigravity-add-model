@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in the addon does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a security problem, don't use this form; follow the [security policy](https://github.com/vahapogut/antigravity-add-model/security/policy) instead.
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Antigravity edition
+      options:
+        - Standalone desktop app
+        - Antigravity IDE (VS Code-based)
+        - Google Antigravity extension for VS Code
+        - Optional gateway
+        - Other or not sure
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Antigravity version and OS
+      placeholder: e.g. standalone 2.40.1 on Windows 11
+    validations:
+      required: true
+  - type: input
+    id: addon-version
+    attributes:
+      label: Addon version
+      description: The release you installed, or the commit from `git rev-parse --short HEAD`.
+      placeholder: e.g. v2.2.0 or 7ed4ae1
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and API format
+      description: The provider, model ID and API format of the affected model, if it matters for this bug.
+      placeholder: e.g. OpenRouter, deepseek/deepseek-chat, OpenAI-compatible
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and diagnostics
+      description: Relevant lines from `main.log`, the Diagnostics panel, the installer output or `npm run doctor -- --json`. Remove API keys, tokens and account e-mails first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I removed API keys, tokens and personal data from everything above.
+          required: true
