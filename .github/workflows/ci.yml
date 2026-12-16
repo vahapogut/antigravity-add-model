@@ -15,39 +15,12 @@ concurrency:
 
 jobs:
   test:
-    name: build and test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run build
-      - run: npm run gateway:install
-      - run: npm run gateway:build
-      - run: node --check scripts/deploy.mjs
-      - name: Unit and fixture deployment tests
-        env:
-          HTTP_PROXY: http://127.0.0.1:9
-          HTTPS_PROXY: http://127.0.0.1:9
-          NO_PROXY: 127.0.0.1,localhost
-        run: npm test
-      - run: npm run lint
-      - name: Gateway and desktop integration
-        env:
-          HTTP_PROXY: http://127.0.0.1:9
-          HTTPS_PROXY: http://127.0.0.1:9
-          NO_PROXY: 127.0.0.1,localhost
-        run: npm run gateway:test
-      - run: npm run test:integration
-      - name: Compiled files must match source
-        run: git diff --exit-code -- dist
+        # macOS runs in ci-macos.yml, see build-and-test.yml.
+        os: [ubuntu-latest, windows-latest]
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      os: ${{ matrix.os }}

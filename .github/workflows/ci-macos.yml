@@ -1,0 +1,25 @@
+name: CI (macOS)
+
+# Same checks as ci.yml, on macOS. Kept separate so the README badge, which
+# follows ci.yml, stays accurate when GitHub has no macOS runner free and
+# cancels the job before it starts. Re-run this workflow when that happens.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: macos-latest
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      os: macos-latest
