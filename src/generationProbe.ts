@@ -16,6 +16,10 @@ class ProbeResponse extends Writable {
   statusCode = 200;
   headersSent = false;
   bytes = 0;
+  failureMessage?: string;
+  constructor(private capturePlanFailure = false) {
+    super();
+  }
   writeHead(status: number) {
     this.statusCode = status;
     this.headersSent = true;
@@ -24,6 +28,15 @@ class ProbeResponse extends Writable {
   _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
     this.bytes += chunk.length;
     if (this.bytes > 256 * 1024) return done(new Error('Generation test response exceeds limit'));
+    if (this.capturePlanFailure) {
+      try {
+        // This is the proxy's redacted native error envelope, never an upstream response body.
+        const failure = JSON.parse(chunk.toString()).error;
+        if (typeof failure?.message === 'string') this.failureMessage = failure.message.slice(0, 600);
+      } catch {
+        /* Successful generation chunks are not retained. */
+      }
+    }
     done();
   }
 }
@@ -31,7 +44,7 @@ class ProbeResponse extends Writable {
 /** Explicitly invoked only. One short generation; no retries, tools, user prompt or fallback models. */
 export async function runGenerationProbe(input: CustomModel) {
   const startedAt = Date.now();
-  const response = new ProbeResponse();
+  const response = new ProbeResponse(input.provider === 'chatgpt-plan');
   response.on('error', () => {});
   const model = {
     ...input,
@@ -61,7 +74,9 @@ export async function runGenerationProbe(input: CustomModel) {
     return {
       success: false,
       status: response.statusCode,
-      error: `Generation failed (HTTP ${response.statusCode}). Check model access, provider quota, configuration and the ${GENERATION_PROBE_OUTPUT_TOKENS}-token test output limit.`,
+      error: response.failureMessage
+        ? `Generation failed (HTTP ${response.statusCode}). ${response.failureMessage}`
+        : `Generation failed (HTTP ${response.statusCode}). Check model access, provider quota, configuration and the ${GENERATION_PROBE_OUTPUT_TOKENS}-token test output limit.`,
     };
   return {
     success: true,

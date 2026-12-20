@@ -21,6 +21,7 @@ vi.mock('https', async () => {
 });
 import { runCustomModelRequest, stopCustomRequests } from '../proxy/customRequest';
 import { configureChatGPTPlan } from '../chatgptPlan';
+import { runGenerationProbe } from '../generationProbe';
 import { CHATGPT_RESPONSES, CHATGPT_PLAN_SCOPE } from '../chatgptOAuth';
 import { accountId, clientId, codec } from './helpers/chatgpt-fixture';
 
@@ -123,6 +124,15 @@ const request = {
 };
 
 describe('ChatGPT plan production transport against isolated HTTP fixtures', () => {
+  it('shows the redacted plan failure in its explicit generation test without exposing provider bodies', async () => {
+    const { model } = await fixture((_body, res) =>
+      stream(res, [{ type: 'response.incomplete', response: { error: { message: 'private-provider-detail' } } }]),
+    );
+    const result = await runGenerationProbe(model);
+    expect(result).toMatchObject({ success: false, status: 502 });
+    expect(result.error).toContain('incomplete');
+    expect(result.error).not.toContain('private-provider-detail');
+  });
   it('never falls through to API-key billing on a pre-output temporary failure', async () => {
     const { model } = await fixture((_body, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json' });
