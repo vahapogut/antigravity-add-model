@@ -1704,7 +1704,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 initialized = true;
             }
             body.replaceChildren();
-            body.append(element('p', '', 'Use your shared ChatGPT plan allowance. Separate from API-key billing.'));
+            body.append(element('p', '', 'OpenAI preview. Availability and supported features may change. Eligible usage shares your ChatGPT plan allowance; API-key billing is separate.'));
             const usage = element('a', 'agy-link', 'Manage usage');
             usage.href = 'https://chatgpt.com/settings/usage';
             usage.target = '_blank';
