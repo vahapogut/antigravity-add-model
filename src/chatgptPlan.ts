@@ -166,11 +166,24 @@ export class ChatGPTPlan {
         writeJsonAtomic(this.filename, file);
         const account = options.accountId ? file.accounts.find((a) => a.id === options.accountId) : undefined;
         if (options.accountId && !account) throw new ChatGPTError('ChatGPT account not found.');
+        let tokens: ChatGPTRegistration['tokens'];
+        if (account?.encryptedTokens) {
+          try {
+            tokens = this.decode(account).tokens;
+          } catch {
+            // The hint is optional. Reauthorization must also repair unreadable credentials.
+          }
+        }
         return {
           hostId: file.hostId,
           account,
           registration: account
-            ? { ...account, ...(account.encryptedTokens ? { tokens: this.decode(account).tokens } : {}) }
+            ? {
+                clientId: account.clientId,
+                subject: account.subject,
+                email: account.email,
+                ...(tokens ? { tokens } : {}),
+              }
             : undefined,
         };
       }, controller.signal);
@@ -252,17 +265,29 @@ export class ChatGPTPlan {
           403,
           'chatgpt_plan_not_authorized',
         );
-      if (account.identityPending) {
-        const identity = await validateChatGPTIdentity(old, account.clientId, undefined, this.fetcher, this.now());
-        if (identity.subject !== account.subject)
-          throw new ChatGPTError('ChatGPT identity changed. Reconnect the selected account.');
-        account.identityPending = false;
-        account.planUsage = true;
-        writeJsonAtomic(this.filename, file);
+      if (account.identityPending && old.expiresAt > this.now() + 60_000) {
+        const identity = await validateChatGPTIdentity(
+          old,
+          account.clientId,
+          undefined,
+          this.fetcher,
+          this.now(),
+        ).catch((error: unknown) => {
+          // Renew rejected pending credentials once; never return their unverified access token.
+          if (!(error instanceof ChatGPTError) || error.status !== 401) throw error;
+          return undefined;
+        });
+        if (identity) {
+          if (identity.subject !== account.subject)
+            throw new ChatGPTError('ChatGPT identity changed. Reconnect the selected account.');
+          account.identityPending = false;
+          account.planUsage = true;
+          writeJsonAtomic(this.filename, file);
+        }
       }
-      if (old.expiresAt > this.now() + 60_000) return old.accessToken;
+      if (!account.identityPending && old.expiresAt > this.now() + 60_000) return old.accessToken;
       if (old.earliestRefreshAt && old.earliestRefreshAt > this.now()) {
-        if (old.expiresAt > this.now() + 5000) return old.accessToken;
+        if (!account.identityPending && old.expiresAt > this.now() + 5000) return old.accessToken;
         throw new ChatGPTError('ChatGPT token renewal is not available yet. Retry later.', 503);
       }
       let body: Record<string, unknown>;
@@ -293,10 +318,10 @@ export class ChatGPTPlan {
       // Rotation must be committed even when identity/grant validation subsequently fails.
       const tokens = parseChatGPTTokens(body, this.now(), old);
       account.encryptedTokens = this.codec.encryptString(JSON.stringify(tokens));
-      account.identityPending = !!body.id_token;
+      account.identityPending = !!body.id_token || !!account.identityPending;
       account.planUsage = !account.identityPending && tokens.scopes.includes(CHATGPT_PLAN_SCOPE);
       writeJsonAtomic(this.filename, file);
-      if (body.id_token) {
+      if (account.identityPending) {
         const identity = await validateChatGPTIdentity(tokens, account.clientId, undefined, this.fetcher, this.now());
         if (identity.subject !== account.subject) {
           delete account.encryptedTokens;
