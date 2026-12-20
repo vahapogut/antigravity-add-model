@@ -179,13 +179,14 @@ window.addEventListener('DOMContentLoaded', () => {
       #agy-modal-overlay{position:fixed;inset:0;z-index:999999;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}
       #agy-modal-card{width:680px;max-width:100%;max-height:90vh;overflow:auto;background:#18181b;border:1px solid #414149;border-radius:12px;padding:24px;box-shadow:0 24px 80px #0008}
       .agy-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.agy-discovery{max-height:240px;overflow:auto;margin:12px 0}
-      .agy-chatgpt-account-settings{margin:12px 0}.agy-chatgpt-account-settings summary{cursor:pointer;color:#a1a1aa;margin-bottom:10px}
-      .agy-chatgpt-list{max-height:320px;overflow:auto;border:1px solid #414149;border-radius:8px;padding:0 12px;margin:12px 0}
+      #agy-modal-card:has(.agy-chatgpt-list){width:820px}
+      .agy-chatgpt-account-settings{margin:6px 0;padding:0!important;border:0!important;background:transparent!important}.agy-chatgpt-account-settings summary{cursor:pointer;color:#a1a1aa;margin-bottom:6px}
+      .agy-chatgpt-list{max-height:min(30vh,300px);overflow:auto;border:1px solid #414149;border-radius:8px;padding:0 12px;margin:12px 0}
       .agy-chatgpt-model-row{display:flex;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid #303036}.agy-chatgpt-model-row:last-child{border-bottom:0}
       .agy-chatgpt-choice{display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer}.agy-chatgpt-model-info{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
       .agy-chatgpt-model-row>.agy-field{width:140px;flex-shrink:0;margin:0;font-size:11px}.agy-chatgpt-roles{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:16px 0}
       .agy-chatgpt-roles .agy-field{display:flex;flex-direction:row-reverse;align-items:center;gap:8px;margin:0;color:#e4e4e7}
-      .agy-chatgpt-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #303036}.agy-chatgpt-badge{color:#86efac;font-size:12px}
+      .agy-chatgpt-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 0;border-top:1px solid #303036;position:sticky;bottom:0;background:#18181b;z-index:1}.agy-chatgpt-badge{color:#86efac;font-size:12px}
       @media(max-width:500px){.agy-chatgpt-model-row{flex-wrap:wrap}.agy-chatgpt-footer{flex-wrap:wrap}.agy-chatgpt-model-row>.agy-field{margin-left:28px;width:100%}}
       .agy-choice{display:flex;gap:10px;align-items:center;padding:7px 0;overflow-wrap:anywhere}.agy-choice span{min-width:0}
       #agy-modal-overlay details{border:1px solid #303036;border-radius:8px;margin:12px 0;padding:12px}#agy-modal-overlay summary{cursor:pointer;margin-bottom:10px;font-weight:500}
@@ -1703,7 +1704,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 initialized = true;
             }
             body.replaceChildren();
-            body.append(element('p', '', 'Eligible requests use your shared ChatGPT plan allowance. This is separate from API-key billing and does not add quota.'));
+            body.append(element('p', '', 'Use your shared ChatGPT plan allowance. Separate from API-key billing.'));
             const usage = element('a', 'agy-link', 'Manage usage');
             usage.href = 'https://chatgpt.com/settings/usage';
             usage.target = '_blank';
@@ -1725,7 +1726,7 @@ window.addEventListener('DOMContentLoaded', () => {
             }
             const label = field(accountSettings, 'Account label (optional)', 'agy-chatgpt-label', current?.label || '');
             if (current)
-                body.append(element('p', 'agy-muted', `${current.label}: ${current.connected ? (current.planUsage ? 'Using ChatGPT plan' : 'Plan use not authorized') : 'Reconnect required'}`));
+                body.append(element('p', 'agy-muted', `${current.connected ? (current.planUsage ? 'Using ChatGPT plan' : 'Plan use not authorized') : 'Reconnect required'}`));
             const connect = async (enablePlan = false) => {
                 cancelModalOperation = () => {
                     void electron_1.ipcRenderer.invoke('storage:chatgpt-login-cancel');
@@ -1787,7 +1788,7 @@ window.addEventListener('DOMContentLoaded', () => {
             const modelArea = element('div', 'agy-group');
             body.append(modelArea);
             modelArea.append(element('h3', '', 'Choose models'));
-            modelArea.append(element('p', 'agy-muted', 'Select one or more models. Context limits are per model; roles below apply to your selection.'));
+            modelArea.append(element('p', 'agy-muted', 'Select models to add together. Roles apply to the selection.'));
             const search = field(modelArea, 'Search models', 'agy-chatgpt-search', '', 'search');
             search.placeholder = 'Name or model ID';
             const toolbar = element('div', 'agy-actions');
