@@ -1172,7 +1172,7 @@ window.addEventListener('DOMContentLoaded', () => {
             const presets = await storageAPI.getPresets();
             if (!body.isConnected)
                 return;
-            const providers = [...presets];
+            const providers = presets.filter((provider) => provider.id !== 'chatgpt-plan' || existing?.provider === 'chatgpt-plan');
             if (existing && !providers.some((preset) => preset.id === existing.provider))
                 providers.push({
                     id: existing.provider,
@@ -1428,6 +1428,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     ...connection(),
                     name: localName || name.value.trim() || uniqueName(savedNameFor(provider.value, id)),
                     provider: provider.value,
+                    chatgptAccountId: provider.value === 'chatgpt-plan' ? existing?.chatgptAccountId : undefined,
                     apiUrl: apiUrl.value.trim(),
                     apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
                     externalModelName: id.trim(),
@@ -1675,6 +1676,144 @@ window.addEventListener('DOMContentLoaded', () => {
             setStatus(status, result.message || 'Generation succeeded.');
         }, status, true));
     }
+    async function openChatGPTPlan() {
+        const { body, status } = openModal('Use your ChatGPT plan');
+        let selectedId = '';
+        const invoke = async (channel, payload) => {
+            const result = await electron_1.ipcRenderer.invoke(channel, payload);
+            requireSuccess(result);
+            return result;
+        };
+        const render = async () => {
+            const result = await invoke('storage:chatgpt-accounts');
+            if (!body.isConnected)
+                return;
+            const accounts = Array.isArray(result.accounts) ? result.accounts : [];
+            body.replaceChildren();
+            body.append(element('p', '', 'Eligible requests use your shared ChatGPT plan allowance. This is separate from API-key billing and does not add quota.'));
+            const usage = element('a', 'agy-link', 'Manage usage');
+            usage.href = 'https://chatgpt.com/settings/usage';
+            usage.target = '_blank';
+            usage.rel = 'noopener noreferrer';
+            body.append(usage);
+            const account = selectField(body, 'ChatGPT account', 'agy-chatgpt-account', [
+                ['', 'Add another account'],
+                ...accounts.map((item) => [item.id, `${item.label} (${item.id.slice(0, 8)})`]),
+            ], selectedId);
+            const current = accounts.find((item) => item.id === selectedId);
+            account.addEventListener('change', () => {
+                selectedId = account.value;
+                void render().catch((error) => setStatus(status, String(error), true));
+            });
+            const label = field(body, 'Account label (optional)', 'agy-chatgpt-label', current?.label || '');
+            if (current)
+                body.append(element('p', 'agy-muted', `${current.label}: ${current.connected ? (current.planUsage ? 'Using ChatGPT plan' : 'Plan use not authorized') : 'Reconnect required'}`));
+            const connect = async (enablePlan = false) => {
+                cancelModalOperation = () => {
+                    void electron_1.ipcRenderer.invoke('storage:chatgpt-login-cancel');
+                };
+                setStatus(status, 'Complete ChatGPT sign-in and consent in your browser.');
+                const controls = Array.from(body.querySelectorAll('button'));
+                controls.forEach((control) => {
+                    control.disabled = true;
+                });
+                const cancel = button('Cancel sign-in', async () => {
+                    await invoke('storage:chatgpt-login-cancel');
+                }, status);
+                body.append(cancel);
+                try {
+                    const signed = await invoke('storage:chatgpt-login', {
+                        accountId: account.value || undefined,
+                        label: label.value,
+                        enablePlan,
+                    });
+                    selectedId = signed.accountId;
+                    setStatus(status, signed.planUsage
+                        ? 'ChatGPT connected. Load models available to this account.'
+                        : 'Signed in, but plan use was not authorized. Choose Enable ChatGPT plan use to request it.');
+                }
+                finally {
+                    cancelModalOperation = undefined;
+                    cancel.remove();
+                    if (body.isConnected)
+                        await render();
+                }
+            };
+            const actions = element('div', 'agy-actions');
+            actions.append(button('Continue with ChatGPT', () => connect(), status, true));
+            if (current?.connected && !current.planUsage)
+                actions.append(button('Enable ChatGPT plan use', () => connect(true), status));
+            if (current?.connected)
+                actions.append(button('Sign out of ChatGPT', async () => {
+                    const signedOut = await invoke('storage:chatgpt-disconnect', current.id);
+                    setStatus(status, signedOut.message, !signedOut.revoked);
+                    await render();
+                }, status));
+            body.append(actions);
+            if (current?.usageBlocked) {
+                body.append(element('p', 'agy-error', 'ChatGPT plan usage is paused after a usage-limit error. Review Manage usage before retrying.'), button('Retry ChatGPT plan', async () => {
+                    await invoke('storage:chatgpt-resume-usage', current.id);
+                    await render();
+                }, status));
+            }
+            if (current?.needsWelcome) {
+                const welcome = element('div', 'agy-group');
+                welcome.append(element('h3', '', 'You’re using your ChatGPT plan'), element('p', '', 'Eligible usage in this addon uses your ChatGPT plan. Review app limits and credits in ChatGPT settings.'), button('Got it', async () => {
+                    await invoke('storage:chatgpt-welcome', current.id);
+                    await render();
+                }, status));
+                body.append(welcome);
+            }
+            if (!current?.connected || !current.planUsage)
+                return;
+            const modelArea = element('div', 'agy-group');
+            body.append(modelArea);
+            const models = selectField(modelArea, 'Available model', 'agy-chatgpt-model', [['', 'Load models first']], '');
+            const roles = element('div', 'agy-actions');
+            const planner = field(roles, 'Offer as Orchestrator', 'agy-chatgpt-planner', '', 'checkbox');
+            const executor = field(roles, 'Offer as Executor', 'agy-chatgpt-executor', '', 'checkbox');
+            modelArea.append(roles);
+            const windowSize = field(modelArea, 'Context window (verify provider limit)', 'agy-chatgpt-context', '32768', 'number');
+            modelArea.append(element('p', 'agy-muted', 'Unknown context limits default to 32,768 tokens. Review the real model limit before long conversations.'));
+            let catalog = [];
+            models.addEventListener('change', () => {
+                windowSize.value = String(catalog.find((item) => item.id === models.value)?.contextWindow || 32768);
+            });
+            modelArea.append(button('Load ChatGPT models', async () => {
+                const found = await invoke('storage:chatgpt-models', current.id);
+                if (!modelArea.isConnected)
+                    return;
+                catalog = found.models || [];
+                models.replaceChildren();
+                for (const item of catalog) {
+                    const option = element('option', '', item.displayName);
+                    option.value = item.id;
+                    models.append(option);
+                }
+                models.dispatchEvent(new Event('change'));
+                setStatus(status, catalog.length
+                    ? 'Choose a model to add. Sign-in does not guarantee every GPT model is available.'
+                    : 'No eligible models were returned for this account.');
+            }, status), button('Add selected ChatGPT model', async () => {
+                if (!models.value)
+                    throw new Error('Load and choose an available model first.');
+                const added = await invoke('storage:chatgpt-add-model', {
+                    accountId: current.id,
+                    model: models.value,
+                    contextWindow: readNumber(windowSize, 'Context window', 1024),
+                    nativeRoles: [...(planner.checked ? ['orchestrator'] : []), ...(executor.checked ? ['executor'] : [])],
+                });
+                setStatus(status, added.message || 'ChatGPT model added.');
+                await renderCustomModelsList();
+            }, status));
+        };
+        try {
+            await render();
+        }
+        catch (error) {
+            setStatus(status, String(error), true);
+        }
+    }
     async function openDiagnostics() {
         const { body, status } = openModal('Proxy diagnostics');
         body.append(element('p', 'agy-muted', 'Measured requests from this proxy process only; restarting clears the history. Up to 200 completed requests are retained. Prompts, responses, URLs and credentials are not recorded. Gateway requests have separate history in its dashboard.'));
@@ -1841,7 +1980,7 @@ window.addEventListener('DOMContentLoaded', () => {
         addModel.id = 'agy-add-model';
         header.append(element('h2', '', 'Custom Models'), addModel);
         const actions = element('div', 'agy-actions');
-        actions.append(button('Discover local', discoverLocal), button('Import', () => openImportExport('import')), button('Export', () => openImportExport('export')), button('Remote gateway', openGateway), button('Diagnostics', openDiagnostics));
+        actions.append(button('Discover local', discoverLocal), button('Import', () => openImportExport('import')), button('Export', () => openImportExport('export')), button('Remote gateway', openGateway), button('ChatGPT plan', openChatGPTPlan), button('Diagnostics', openDiagnostics));
         const search = field(section, 'Search models', 'agy-model-search', searchTerm, 'search');
         search.placeholder = 'Search by name, model ID or provider';
         search.addEventListener('input', () => {

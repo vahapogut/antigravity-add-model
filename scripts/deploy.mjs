@@ -19,6 +19,9 @@ const ISSUE = 'https://github.com/vahapogut/antigravity-add-model/issues/2';
 const HASH = /^[a-f0-9]{64}$/;
 export const REQUIRED_BUILD_FILES = [
   'desktop.js',
+  'chatgptOAuth.js',
+  'chatgptProtocol.js',
+  'chatgptPlan.js',
   'customPreload.js',
   'contextUsagePreload.js',
   'customIpc.js',

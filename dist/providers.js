@@ -10,6 +10,7 @@ exports.resolveApiFormat = resolveApiFormat;
 const preset = (id, label, defaultUrl, apiFormat = 'openai', keyRequired = true) => ({ id, label, defaultUrl, apiFormat, keyRequired });
 exports.PROVIDERS = [
     preset('openai', 'OpenAI', 'https://api.openai.com/v1/chat/completions'),
+    preset('chatgpt-plan', 'ChatGPT plan (sign in)', 'https://api.openai.com/v1/responses', 'responses', false),
     preset('anthropic', 'Anthropic', 'https://api.anthropic.com/v1/messages', 'anthropic'),
     preset('google', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'google'),
     preset('google-cloudcode', 'Google Cloud Code account pool', 'https://daily-cloudcode-pa.googleapis.com', 'google', false),

@@ -42,31 +42,31 @@ Also interested in Claude? Explore [Claude Desktop & Claude Code CLI Custom Mode
 
 ## Quick links
 
-| Get started | Configure and connect | Help and project |
-| --- | --- | --- |
-| [Installation](#installation) | [Gateway and web dashboard](#optional-gateway-and-web-dashboard) | [Troubleshooting and recovery](#updates-diagnostics-and-recovery) |
-| [Add your first model](#add-your-first-model) | [Connect from another computer](#connect-from-another-computer) | [Supported app versions and layouts](docs/compatibility.md) |
-| [Providers and model catalogs](docs/providers.md) | [Model configuration](docs/configuration.md) | [Changelog](CHANGELOG.md) |
-| [Development and contributing](#development-and-contributing) | [Google account setup](docs/configuration.md#google-cloud-code-account-pools) | [Browse existing issues](https://github.com/vahapogut/antigravity-add-model/issues) |
-| [Antigravity IDE setup](docs/ide.md) | [Source-based feature comparison](docs/feature-parity.md) | [IDE status and restore](docs/ide.md#status-and-recovery) |
-| [Cloudflare setup wizard](docs/workers-ai-setup.md) | [Fallback chains](docs/providers.md#fallback-chains-for-rate-limited-providers) | [Local proxy security](docs/compatibility.md#local-proxy-trust-boundary) |
+| Get started                                                   | Configure and connect                                                           | Help and project                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Installation](#installation)                                 | [Gateway and web dashboard](#optional-gateway-and-web-dashboard)                | [Troubleshooting and recovery](#updates-diagnostics-and-recovery)                   |
+| [Add your first model](#add-your-first-model)                 | [Connect from another computer](#connect-from-another-computer)                 | [Supported app versions and layouts](docs/compatibility.md)                         |
+| [Providers and model catalogs](docs/providers.md)             | [Model configuration](docs/configuration.md)                                    | [Changelog](CHANGELOG.md)                                                           |
+| [Development and contributing](#development-and-contributing) | [Google account setup](docs/configuration.md#google-cloud-code-account-pools)   | [Browse existing issues](https://github.com/vahapogut/antigravity-add-model/issues) |
+| [Antigravity IDE setup](docs/ide.md)                          | [Source-based feature comparison](docs/feature-parity.md)                       | [IDE status and restore](docs/ide.md#status-and-recovery)                           |
+| [Cloudflare setup wizard](docs/workers-ai-setup.md)           | [Fallback chains](docs/providers.md#fallback-chains-for-rate-limited-providers) | [Local proxy security](docs/compatibility.md#local-proxy-trust-boundary)            |
 
 ## What you can do
 
-| Capability | Included |
-| --- | --- |
-| **Manage models** | Provider groups, search, edit, duplicate, enable/disable, model discovery, and keyboard search in the standalone model dropdown. |
-| **Connect your providers** | OpenAI, Anthropic, Gemini, OpenRouter, [Cloudflare Workers AI](docs/providers.md#cloudflare-workers-ai), and other compatible APIs; local services such as Ollama, LM Studio, and vLLM. |
-| **Tune requests** | Protocol selection, reasoning settings, context/output limits, custom headers, timeouts, retries, fallbacks, and circuit breakers. |
-| **Choose subagent models** | Clients with `invoke_subagent` support custom child models with isolated routing. Antigravity IDE can delegate independent text tasks through the [custom-model MCP tools](docs/ide.md#delegate-to-custom-models-with-mcp). |
-| **Use Google account pools** | [Antigravity account sign-in](docs/configuration.md#google-cloud-code-account-pools), collapsible account cards, enable/disable, label editing, removal, and Preferred/Automatic controls. Each pool retains its own project, credentials and visible quotas; plan badges use provider-reported tiers only. The native fallback switch uses an exact-model Cloud Code pool, with no public Gemini API fallback. [Account controls](docs/configuration.md#quota-panel-and-preferred-accounts). |
-| **Estimate visible chat context** | A read-only ring beside a recognized native model selector marks transcript estimates with `~` and unavailable usage with `?`. Hidden prompts, tool definitions and images are excluded. Configured context limits take priority; clicking can look up a missing limit in the bounded public models.dev catalog without saving configuration. [Scope and limits](docs/configuration.md#native-context-estimate). |
-| **Inspect direct requests** | Diagnostics with recent requests, measured latency/token usage, and an explicit small generation test. |
-| **Connect Antigravity IDE** | Reversible settings adapter, owned proxy launcher and browser model manager; native picker and streamed chat verified on Windows IDE 2.5.5 with a local OpenAI-compatible provider. [Setup](docs/ide.md). |
-| **Keep native model selections stable** | Persistent collision-free IDs for model aliases and effort variants, with explicit [native picker capacity](docs/ide.md#native-model-identities-and-capacity). |
-| **Share configuration** | Validated JSON/base64 import and exports that omit stored credentials. |
-| **Add a web dashboard** | Optional gateway with provider routing, request/session history, replay, charts, and cost estimates. |
-| **Connect remotely** | Authenticated gateway access through a tunnel or a configured network endpoint. |
+| Capability                              | Included                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Manage models**                       | Provider groups, search, edit, duplicate, enable/disable, model discovery, and keyboard search in the standalone model dropdown.                                                                                                                                                                                                                                                                                                                                                              |
+| **Connect your providers**              | OpenAI, Anthropic, Gemini, OpenRouter, [Cloudflare Workers AI](docs/providers.md#cloudflare-workers-ai), and other compatible APIs; local services such as Ollama, LM Studio, and vLLM. Eligible accounts can opt into [ChatGPT plan models](docs/chatgpt-plan.md) through official browser sign-in.                                                                                                                                                                                          |
+| **Tune requests**                       | Protocol selection, reasoning settings, context/output limits, custom headers, timeouts, retries, fallbacks, and circuit breakers.                                                                                                                                                                                                                                                                                                                                                            |
+| **Choose subagent models**              | Clients with `invoke_subagent` support custom child models with isolated routing. Antigravity IDE can delegate independent text tasks through the [custom-model MCP tools](docs/ide.md#delegate-to-custom-models-with-mcp).                                                                                                                                                                                                                                                                   |
+| **Use Google account pools**            | [Antigravity account sign-in](docs/configuration.md#google-cloud-code-account-pools), collapsible account cards, enable/disable, label editing, removal, and Preferred/Automatic controls. Each pool retains its own project, credentials and visible quotas; plan badges use provider-reported tiers only. The native fallback switch uses an exact-model Cloud Code pool, with no public Gemini API fallback. [Account controls](docs/configuration.md#quota-panel-and-preferred-accounts). |
+| **Estimate visible chat context**       | A read-only ring beside a recognized native model selector marks transcript estimates with `~` and unavailable usage with `?`. Hidden prompts, tool definitions and images are excluded. Configured context limits take priority; clicking can look up a missing limit in the bounded public models.dev catalog without saving configuration. [Scope and limits](docs/configuration.md#native-context-estimate).                                                                              |
+| **Inspect direct requests**             | Diagnostics with recent requests, measured latency/token usage, and an explicit small generation test.                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Connect Antigravity IDE**             | Reversible settings adapter, owned proxy launcher and browser model manager; native picker and streamed chat verified on Windows IDE 2.5.5 with a local OpenAI-compatible provider. [Setup](docs/ide.md).                                                                                                                                                                                                                                                                                     |
+| **Keep native model selections stable** | Persistent collision-free IDs for model aliases and effort variants, with explicit [native picker capacity](docs/ide.md#native-model-identities-and-capacity).                                                                                                                                                                                                                                                                                                                                |
+| **Share configuration**                 | Validated JSON/base64 import and exports that omit stored credentials.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Add a web dashboard**                 | Optional gateway with provider routing, request/session history, replay, charts, and cost estimates.                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Connect remotely**                    | Authenticated gateway access through a tunnel or a configured network endpoint.                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 The installer preserves the installed application's runtime and adds validated hooks. It keeps version-specific backups and rolls back failed deployments. See the [feature comparison](docs/feature-parity.md) for implementation details and scope.
 
@@ -80,7 +80,7 @@ Search your models, organize them by provider, and edit, duplicate, or enable co
   <a href="assets/model_manager.jpg"><img src="assets/model_manager.jpg" width="1000" alt="Current custom model manager showing provider groups, model search, discovery, import, export, and remote gateway controls"></a>
 </p>
 
-*Current addon controls rendered in an isolated browser demo with illustrative model settings. Click an image to view it at full size.*
+_Current addon controls rendered in an isolated browser demo with illustrative model settings. Click an image to view it at full size._
 
 ### Model editor
 
@@ -106,7 +106,7 @@ Map model aliases to providers and configure fallback models and context limits 
   <a href="assets/model_gateway.jpg"><img src="assets/model_gateway.jpg" width="1000" alt="Gateway dashboard showing custom model aliases, provider selection, fallback settings, and context window controls"></a>
 </p>
 
-*Current gateway interface in a local test profile; the displayed model mapping is illustrative.*
+_Current gateway interface in a local test profile; the displayed model mapping is illustrative._
 
 <details>
 <summary><strong>Desktop chat picker — earlier build</strong></summary>
@@ -115,7 +115,7 @@ Map model aliases to providers and configure fallback models and context limits 
   <img src="assets/chat_model_dropdown.png" width="720" alt="Custom models listed alongside built-in models in Antigravity's chat picker">
 </p>
 
-*Example from an earlier desktop build. Model names and availability depend on your provider and configuration.*
+_Example from an earlier desktop build. Model names and availability depend on your provider and configuration._
 
 </details>
 
@@ -173,11 +173,11 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 The wrappers call the same installer and accept the same arguments.
 
-| Platform | Wrapper |
-| --- | --- |
-| Windows / PowerShell | `./deploy.ps1` |
-| macOS standalone app | `bash deploy.sh` |
-| Linux | `bash deploy_linux.sh` |
+| Platform             | Wrapper                |
+| -------------------- | ---------------------- |
+| Windows / PowerShell | `./deploy.ps1`         |
+| macOS standalone app | `bash deploy.sh`       |
+| Linux                | `bash deploy_linux.sh` |
 
 Some recognized Windows language-server binaries bypass the configurable model-list endpoint. For those builds, check and apply the optional binary patch:
 
@@ -197,9 +197,9 @@ This option requires port **50999** and participates in backup/rollback. It is s
 3. Enter the **API URL** and **API key** when required.
 4. Add models using either of the options below, then select a saved model from the chat picker.
 
-| Method | Steps |
-| --- | --- |
-| **Enter a model manually** | Enter the exact **Provider model ID**, optionally set a display name, then choose **Test connection → Save model**. |
+| Method                               | Steps                                                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| **Enter a model manually**           | Enter the exact **Provider model ID**, optionally set a display name, then choose **Test connection → Save model**. |
 | **Choose from the provider catalog** | Choose **Fetch provider models**, search by name or ID, check models or **Select filtered**, then **Add selected**. |
 
 **Running models locally?** Start your local server first, then choose **Discover local**. Discovery checks common ports only when requested.
@@ -216,12 +216,12 @@ for one account. See [setup, permissions and verification limits](docs/workers-a
 
 ### Providers and advanced options
 
-| Connection | Examples available in the preset catalog |
-| --- | --- |
-| Multi-model services | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI |
-| Direct hosted APIs | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
-| Local servers | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI |
-| Other endpoints | LiteLLM, compatible custom endpoints, or an authenticated model gateway |
+| Connection           | Examples available in the preset catalog                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Multi-model services | OpenRouter, Together AI, Hugging Face Inference Providers, Fireworks AI, SiliconFlow, Novita AI                             |
+| Direct hosted APIs   | OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, Mistral, xAI, Cerebras, SambaNova, Alibaba Cloud Model Studio, NVIDIA NIM |
+| Local servers        | Ollama, LM Studio, llama.cpp, vLLM, LocalAI, TabbyAPI, Text Generation WebUI                                                |
+| Other endpoints      | LiteLLM, compatible custom endpoints, or an authenticated model gateway                                                     |
 
 Presets fill in defaults; **API format** determines how requests are translated. Model IDs and access depend on the provider. The [provider catalog](src/providers.ts) is the full list.
 
@@ -252,11 +252,11 @@ Setup prints the generated gateway token and dashboard login locally. Open **htt
 
 In the desktop's **Remote gateway** dialog, enter:
 
-| Field | Local setup |
-| --- | --- |
-| Gateway URL | `http://127.0.0.1:51000` |
+| Field         | Local setup                |
+| ------------- | -------------------------- |
+| Gateway URL   | `http://127.0.0.1:51000`   |
 | Gateway token | The token printed by setup |
-| Dashboard URL | `http://127.0.0.1:51001` |
+| Dashboard URL | `http://127.0.0.1:51001`   |
 
 Choose **Test gateway**, then **Import model aliases**. The imported models appear in the desktop picker. **Open dashboard** opens the saved dashboard URL.
 
@@ -301,54 +301,54 @@ The addon appends its Settings controls and preserves the installed vendor runti
 
 After an Antigravity update, rebuild the addon and run the compatibility check again before redeploying.
 
-| Need | Command |
-| --- | --- |
-| Check the build, model configuration, and local services | `npm run doctor` |
-| Get diagnostics as JSON | `npm run doctor -- --json` |
-| Check an explicit installation | `npm run patch:check -- --resources "/path/to/Resources"` |
-| Reapply the addon to a supported installation | `npm run doctor:repair -- --resources "/path/to/Resources"` |
-| Restore this installer's backup | `npm run patch:restore -- --resources "/path/to/Resources"` |
-| Inspect a Windows installation before updating | `node scripts/update-preflight.mjs check --resources "C:\path\to\Antigravity\resources" --json` |
-| Restore managed changes and stop the owned proxy before updating | `node scripts/update-preflight.mjs prepare --resources "C:\path\to\Antigravity\resources"` |
+| Need                                                             | Command                                                                                         |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Check the build, model configuration, and local services         | `npm run doctor`                                                                                |
+| Get diagnostics as JSON                                          | `npm run doctor -- --json`                                                                      |
+| Check an explicit installation                                   | `npm run patch:check -- --resources "/path/to/Resources"`                                       |
+| Reapply the addon to a supported installation                    | `npm run doctor:repair -- --resources "/path/to/Resources"`                                     |
+| Restore this installer's backup                                  | `npm run patch:restore -- --resources "/path/to/Resources"`                                     |
+| Inspect a Windows installation before updating                   | `node scripts/update-preflight.mjs check --resources "C:\path\to\Antigravity\resources" --json` |
+| Restore managed changes and stop the owned proxy before updating | `node scripts/update-preflight.mjs prepare --resources "C:\path\to\Antigravity\resources"`      |
 
 Close the app before repair or restore. Use the Windows endpoint option when applicable. Restore refuses to overwrite an installation changed by a later upstream update.
 
-| Symptom | Start here |
-| --- | --- |
-| Installer reports `NOT_SUPPORTED` or `UNSUPPORTED_RUNTIME` | Confirm you have the standalone app and check the [supported layouts](docs/compatibility.md). |
-| Black screen after an app update | Follow [startup recovery](docs/compatibility.md#black-screen-after-an-update); avoid restoring an arbitrary older archive. |
-| Windows installer keeps asking to close Antigravity | Follow [update preparation](docs/compatibility.md#windows-installer-asks-to-close-antigravity); collect the exact installer error if it persists. |
-| A model is missing | Check that it is enabled, saved, and using the correct provider model ID. |
+| Symptom                                                         | Start here                                                                                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Installer reports `NOT_SUPPORTED` or `UNSUPPORTED_RUNTIME`      | Confirm you have the standalone app and check the [supported layouts](docs/compatibility.md).                                                                 |
+| Black screen after an app update                                | Follow [startup recovery](docs/compatibility.md#black-screen-after-an-update); avoid restoring an arbitrary older archive.                                    |
+| Windows installer keeps asking to close Antigravity             | Follow [update preparation](docs/compatibility.md#windows-installer-asks-to-close-antigravity); collect the exact installer error if it persists.             |
+| A model is missing                                              | Check that it is enabled, saved, and using the correct provider model ID.                                                                                     |
 | Windows standalone 2.0.6: models missing from the native picker | Check the actual Language Server request path and the fixed-port endpoint patch; see the [verified Windows case](docs/verification-windows-native-picker.md). |
-| Provider returns 401, 403, or 404 | Check credentials, account access/location, API URL, and model availability. |
-| Port 50999 is occupied | A binary-patched Windows install needs that fixed port; ordinary unpatched operation can choose another port. |
-| TLS connection fails | Check the endpoint certificate and your trusted CA configuration. |
+| Provider returns 401, 403, or 404                               | Check credentials, account access/location, API URL, and model availability.                                                                                  |
+| Port 50999 is occupied                                          | A binary-patched Windows install needs that fixed port; ordinary unpatched operation can choose another port.                                                 |
+| TLS connection fails                                            | Check the endpoint certificate and your trusted CA configuration.                                                                                             |
 
 More details: [compatibility and recovery](docs/compatibility.md) · [Windows 2.0.6 picker verification](docs/verification-windows-native-picker.md) · [model configuration](docs/configuration.md)
 
 ## Credentials and data
 
-| Component | Stored data and behavior |
-| --- | --- |
-| Desktop addon | Models live in `~/.gemini/antigravity/custom_models.json`. Saved API keys, headers, gateway tokens, and Google credentials are encrypted and masked in the editor. |
-| Encryption fallback | When OS-backed storage is unavailable, local AES-256-GCM uses `~/.gemini/antigravity/.model-credentials-key`. Keep that key with private backups. |
-| Model exports | Stored API keys, custom headers, and Google tokens/client secrets are omitted. Ordinary configuration fields are retained. |
-| Optional gateway | Uses its own `~/.gemini/antigravity/gateway` profile. Its credential configuration is separate from Electron storage; history contains request and response content. |
+| Component           | Stored data and behavior                                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop addon       | Models live in `~/.gemini/antigravity/custom_models.json`. Saved API keys, headers, gateway tokens, and Google credentials are encrypted and masked in the editor.   |
+| Encryption fallback | When OS-backed storage is unavailable, local AES-256-GCM uses `~/.gemini/antigravity/.model-credentials-key`. Keep that key with private backups.                    |
+| Model exports       | Stored API keys, custom headers, and Google tokens/client secrets are omitted. Ordinary configuration fields are retained.                                           |
+| Optional gateway    | Uses its own `~/.gemini/antigravity/gateway` profile. Its credential configuration is separate from Electron storage; history contains request and response content. |
 
 Use **Export** to share model settings. See [data handling](docs/configuration.md#credentials-and-data) and [gateway storage](gateway/README.md#lifecycle-and-data) before copying local profiles.
 
 ## Documentation
 
-| Guide | What it covers |
-| --- | --- |
-| [Configuration reference](docs/configuration.md) | Model fields, import format, Google accounts, and credentials |
-| [Providers and model catalogs](docs/providers.md) | Popular services, API endpoints, large-catalog discovery, and account requirements |
+| Guide                                               | What it covers                                                                         |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [Configuration reference](docs/configuration.md)    | Model fields, import format, Google accounts, and credentials                          |
+| [Providers and model catalogs](docs/providers.md)   | Popular services, API endpoints, large-catalog discovery, and account requirements     |
 | [Cloudflare setup wizard](docs/workers-ai-setup.md) | Account selection, scoped tokens, encrypted model import and account-specific rotation |
-| [Gateway guide](gateway/README.md) | Setup, routing, dashboard, lifecycle, and remote access |
-| [Compatibility and recovery](docs/compatibility.md) | Supported layouts, updates, backups, and troubleshooting |
-| [Feature comparison](docs/feature-parity.md) | Reference repositories, implemented features, and remaining differences |
-| [Changelog](CHANGELOG.md) | Current changes and historical release notes |
-| [Gateway provenance](gateway/UPSTREAM.md) | Source revision and retained license notices |
+| [Gateway guide](gateway/README.md)                  | Setup, routing, dashboard, lifecycle, and remote access                                |
+| [Compatibility and recovery](docs/compatibility.md) | Supported layouts, updates, backups, and troubleshooting                               |
+| [Feature comparison](docs/feature-parity.md)        | Reference repositories, implemented features, and remaining differences                |
+| [Changelog](CHANGELOG.md)                           | Current changes and historical release notes                                           |
+| [Gateway provenance](gateway/UPSTREAM.md)           | Source revision and retained license notices                                           |
 
 ## Development and contributing
 

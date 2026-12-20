@@ -124,7 +124,12 @@ function createFixture(customOnly = false) {
   const globals = { window: { addEventListener: vi.fn() } };
   const customPreload = loadModule('customPreload', dependencies, globals);
   const contextUsagePreload = loadModule('contextUsagePreload', dependencies, globals);
-  if (!customOnly) loadModule('preload', { ...dependencies, './customPreload': customPreload, './contextUsagePreload': contextUsagePreload }, globals);
+  if (!customOnly)
+    loadModule(
+      'preload',
+      { ...dependencies, './customPreload': customPreload, './contextUsagePreload': contextUsagePreload },
+      globals,
+    );
   return {
     handlers,
     invoke: electron.ipcRenderer.invoke,
@@ -258,6 +263,14 @@ describe('standalone custom model addon', () => {
       'storage:test-model-generation',
       'storage:create-effort-variants',
       'storage:get-provider-presets',
+      'storage:chatgpt-accounts',
+      'storage:chatgpt-login',
+      'storage:chatgpt-login-cancel',
+      'storage:chatgpt-resume-usage',
+      'storage:chatgpt-disconnect',
+      'storage:chatgpt-welcome',
+      'storage:chatgpt-models',
+      'storage:chatgpt-add-model',
       'storage:discover-models',
       'storage:discover-local',
       'storage:export-custom-models',

@@ -13,6 +13,7 @@ import log from 'electron-log';
 // ─── Types ────────────────────────────────────────────────────────────────
 
 export interface CustomModel {
+  chatgptAccountId?: string;
   name: string;
   displayName: string;
   description: string;

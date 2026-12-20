@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — ChatGPT plan models
+
+- Add an opt-in ChatGPT plan account manager using the official OSS Sign in with ChatGPT flow, account-specific model discovery, protected rotating credentials, and the public Responses transport. Saved models may opt into planner/executor roles. Usage-limit failures pause the account without silently switching to API-key billing. See [setup and preview limits](docs/chatgpt-plan.md).
+
 ## v2.2.0 — 2026-12-16
 
 The first tagged release since v2.0.3. It collects every change that was listed as Unreleased after v2.1.1, newest first. Install and upgrade as before (`git pull`, `npm ci --ignore-scripts`, `npm run build`, then the installer); see [compatibility and recovery](docs/compatibility.md).
@@ -311,17 +315,20 @@ The first tagged release since v2.0.3. It collects every change that was listed 
 - See [feature parity and boundaries](docs/feature-parity.md) for pinned source comparisons and verification limits.
 
 ### Antigravity 2.17.0 compatibility
+
 - Reproduced the Windows black screen as `ERR_CERT_AUTHORITY_INVALID` with the old runtime overlay.
 - Preserve the installed vendor runtime, including its certificate handling, WSL bridge, updater, and host bridge; add custom-model support through validated hooks.
 - Recover recorded overlay installations from verified originals and reject unfamiliar runtime layouts before changing application files.
 - Verified local UI startup with the official Windows 2.17.0 executable and language server in an isolated test profile. Authenticated model generation was not tested.
 
 ## v2.1.1
+
 - **Critical Fix**: Fixed a startup crash (`a.getState is not a function`) when launching with Antigravity v2.12.2.
 - **Architecture**: Removed a hardcoded 500ms page reload during startup that interrupted the Antigravity frontend's state hydration.
 - **Compatibility**: Injected missing ContextBridge APIs (`getState`, `showOpenMultipleFolderDialog`, `revealInFilePicker`, `ideAPI`) into `preload.ts` that were introduced in Antigravity v2.12 and are required by the newer frontend renderer.
 
 ## v2.1.0
+
 - **TypeScript**: Full migration — all 23 source files converted from JavaScript to TypeScript (`dist/*.js` → `src/*.ts`)
 - **New Provider**: OpenRouter support (300+ models via unified API, OpenAI-compatible format)
 - **OpenRouter UI**: Provider dropdown, auto-filled URL, connection test, icon & color in Settings modal
@@ -331,6 +338,7 @@ The first tagged release since v2.0.3. It collects every change that was listed 
 - **Architecture**: `ideInstall/` wizard extracted to dedicated TypeScript module
 
 ## v2.0.3
+
 - **Architecture**: Extracted Google AI Studio translator to dedicated module
 - **Architecture**: Managed proxy state cleanup with proper interval lifecycle
 - **New**: Model connectivity test in Settings (green/red status indicator)
@@ -347,6 +355,7 @@ The first tagged release since v2.0.3. It collects every change that was listed 
 - **Package**: Added `Apache-2.0` license field to `package.json`
 
 ## v2.0.2
+
 - **Security**: Replaced `eval()` with safe `repairPartialJson()` (code injection fix)
 - **Security**: SSL bypass now only when `allowUnauthorized: true` (not all custom providers)
 - **Security**: Removed diagnostic `api_response_raw.json` disk writes
@@ -357,10 +366,12 @@ The first tagged release since v2.0.3. It collects every change that was listed 
 - **Documentation**: Added Security Considerations, Troubleshooting, and Developer Guide
 
 ## v2.0.2 (2026-05-24)
+
 - **Critical fix**: Antigravity v2.0.6 update hardcoded `fetchAvailableModels` URL to `daily-cloudcode-pa.googleapis.com`, bypassing the local proxy. Custom models disappeared from the chat dropdown.
 - **Binary patch**: The Language Server binary is now automatically patched at build time to replace the hardcoded Google URL with the local proxy URL.
 - **URL padding handler**: Added regex-based URL cleanup in the proxy to strip binary patch padding.
 - **Model API fallbacks**: Added `GetAvailableModels` redirect, preload network interceptors, and forced page reload for robust model loading across Antigravity versions.
 
 ## v2.0.0
+
 - Initial release: multi-provider proxy, API key encryption, streaming, tool calls, custom UI
