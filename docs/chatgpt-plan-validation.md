@@ -70,3 +70,11 @@ Independent verification passed seven greeting cases per subfolder, six generate
 After the completed turns, settings still showed Astra as Orchestrator and DeepSeek Flash as Executor. The native role menu still listed custom Astra, Terra and DeepSeek entries.
 
 The source code and logs used here contain no #139. Existing authorization was reused, so this does not claim a new real OAuth registration. Raw logs, user conversations, private configuration, credential encryption state and vendor binaries are excluded. The published JSON contains only synthetic scenario results, selected model identifiers, sanitized timestamps and the original vendor binary hash.
+
+## Account-recovery review follow-up
+
+The automated review of #147 identified two recovery failures. Commit d35724c fixes both: reconnecting unreadable encrypted credentials omits the optional ID-token hint while preserving the saved client/subject binding; rejected or expired pending identity credentials can renew without returning their unverified access token. Replacement identity validation remains mandatory, including when a refresh omits a new ID token, and earliest-refresh timing never permits unverified access.
+
+Six regression cases cover successful recovery, wrong-account rejection, missing/replaced identity, preserved token rotation and refresh-not-yet-available behavior. The account branch passed CI on Windows/Linux/macOS with 1,893 tests and three skipped. Transport 66358dc passed 1,910 tests/three skipped; settings 16abbc2 passed 1,913/three skipped. Builds passed; lint remains zero errors/88 baseline warnings.
+
+The settings follow-up e099eea also labels the integration as an OpenAI preview directly in the connection UI. Native runtime evidence above was collected before these account-failure-path and notice changes; the failure paths are validated by isolated regression tests, without deliberately disrupting a real account.
