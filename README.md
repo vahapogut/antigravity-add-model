@@ -388,4 +388,4 @@ If the addon saves you time, you can support its maintenance through [GitHub Spo
 
 ### ChatGPT plan integration (preview)
 
-Account sign-in and encrypted storage are the first part of the opt-in integration. Model transport and settings UI follow separately. See [ChatGPT plan preview](docs/chatgpt-plan.md) for scope and limits.
+Connect a ChatGPT account and add eligible plan models from the addon settings. This opt-in preview uses shared plan limits, separate from API-key billing. See [ChatGPT plan preview](docs/chatgpt-plan.md) for setup and limitations.

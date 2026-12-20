@@ -74,6 +74,21 @@ export function createModelActions(
     'storage:test-model-generation': manager.testGeneration,
     'storage:create-effort-variants': manager.createEffortVariants,
     'storage:get-provider-presets': manager.presets,
+    'storage:chatgpt-accounts': () => ({ success: true, accounts: manager.chatgptPlan.list() }),
+    'storage:chatgpt-login': manager.chatgptLogin,
+    'storage:chatgpt-login-cancel': () => manager.chatgptPlan.cancelLogin(),
+    'storage:chatgpt-resume-usage': (id: string) => manager.chatgptPlan.resumeUsage(id),
+    'storage:chatgpt-disconnect': (id: string) => manager.chatgptPlan.disconnect(id),
+    'storage:chatgpt-welcome': async (id: string) => {
+      await manager.chatgptPlan.acknowledgeWelcome(id);
+      return { success: true };
+    },
+    'storage:chatgpt-models': async (id: string) => ({
+      success: true,
+      models: await manager.chatgptPlan.models(id, undefined, true),
+    }),
+    'storage:chatgpt-add-models': manager.chatgptAddModels,
+    'storage:chatgpt-add-model': manager.chatgptAddModel,
     'storage:discover-models': manager.discoverModels,
     'storage:discover-local': manager.discoverLocal,
     'storage:export-custom-models': () => manager.store.export(),

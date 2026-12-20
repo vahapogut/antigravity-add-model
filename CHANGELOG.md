@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased — ChatGPT plan settings
+
+- Add opt-in ChatGPT account connection and a searchable, multi-select model picker with atomic batch addition and independent planner/executor opt-ins.
+
 ### Unreleased — ChatGPT subscription catalog and Responses transport
 
 - Add account-specific catalogs and subscription-only Responses requests, with local tool/history translation and no automatic paid-API fallback.

@@ -179,6 +179,15 @@ window.addEventListener('DOMContentLoaded', () => {
       #agy-modal-overlay{position:fixed;inset:0;z-index:999999;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}
       #agy-modal-card{width:680px;max-width:100%;max-height:90vh;overflow:auto;background:#18181b;border:1px solid #414149;border-radius:12px;padding:24px;box-shadow:0 24px 80px #0008}
       .agy-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.agy-discovery{max-height:240px;overflow:auto;margin:12px 0}
+      #agy-modal-card:has(.agy-chatgpt-list){width:820px}
+      .agy-chatgpt-account-settings{margin:6px 0;padding:0!important;border:0!important;background:transparent!important}.agy-chatgpt-account-settings summary{cursor:pointer;color:#a1a1aa;margin-bottom:6px}
+      .agy-chatgpt-list{max-height:min(30vh,300px);overflow:auto;border:1px solid #414149;border-radius:8px;padding:0 12px;margin:12px 0}
+      .agy-chatgpt-model-row{display:flex;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid #303036}.agy-chatgpt-model-row:last-child{border-bottom:0}
+      .agy-chatgpt-choice{display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer}.agy-chatgpt-model-info{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+      .agy-chatgpt-model-row>.agy-field{width:140px;flex-shrink:0;margin:0;font-size:11px}.agy-chatgpt-roles{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:16px 0}
+      .agy-chatgpt-roles .agy-field{display:flex;flex-direction:row-reverse;align-items:center;gap:8px;margin:0;color:#e4e4e7}
+      .agy-chatgpt-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 0;border-top:1px solid #303036;position:sticky;bottom:0;background:#18181b;z-index:1}.agy-chatgpt-badge{color:#86efac;font-size:12px}
+      @media(max-width:500px){.agy-chatgpt-model-row{flex-wrap:wrap}.agy-chatgpt-footer{flex-wrap:wrap}.agy-chatgpt-model-row>.agy-field{margin-left:28px;width:100%}}
       .agy-choice{display:flex;gap:10px;align-items:center;padding:7px 0;overflow-wrap:anywhere}.agy-choice span{min-width:0}
       #agy-modal-overlay details{border:1px solid #303036;border-radius:8px;margin:12px 0;padding:12px}#agy-modal-overlay summary{cursor:pointer;margin-bottom:10px;font-weight:500}
       .agy-fleet{margin:18px 0;border:1px solid #303036;border-radius:10px;padding:14px;min-width:0}.agy-fleet-table{width:100%;border-collapse:separate;border-spacing:0 12px;text-align:left;table-layout:fixed}.agy-fleet-table td{padding:0}.agy-fleet-card{background:#202024;border:1px solid #3f3f46;border-radius:10px;padding:16px;min-width:0}.agy-fleet-card-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.agy-fleet-card-header .agy-actions{margin:0}.agy-fleet-label{font-size:14px;font-weight:600;overflow-wrap:anywhere}.agy-fleet-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}.agy-fleet-pool{border:1px solid #303036;border-radius:8px;padding:12px;background:#18181b;min-width:0}.agy-fleet-pool .agy-actions{margin-bottom:0}.agy-fleet-account-state{margin-top:5px}.agy-pool-badge{display:inline-block;padding:2px 6px;border-radius:5px;background:#27272c;color:#a1a1aa;font-size:11px}.agy-pool-preferred,.agy-plan-pro{color:#86efac}.agy-pool-disabled{color:#fca5a5}.agy-fleet-quotas{display:grid;gap:10px;margin:12px 0}.agy-quota-group{display:grid;gap:8px}.agy-quota-group-title{font-size:11px;font-weight:600;color:#d4d4d8}.agy-quota-bucket{min-width:0}.agy-quota-heading{display:flex;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}.agy-quota-bucket progress{display:block;width:100%;height:7px;margin:5px 0;accent-color:#86efac}.agy-quota-bucket[data-exhausted="true"] progress{accent-color:#f87171}.agy-quota-bucket[data-exhausted="true"] .agy-quota-value{color:#fca5a5}.agy-quota-reset{font-size:11px;color:#a1a1aa}.agy-fleet-fallback{display:flex;align-items:center;gap:8px;font-size:12px}.agy-fleet-fallback input{width:auto!important;accent-color:#86efac}.agy-fleet-details[hidden]{display:none}
@@ -1172,7 +1181,7 @@ window.addEventListener('DOMContentLoaded', () => {
             const presets = await storageAPI.getPresets();
             if (!body.isConnected)
                 return;
-            const providers = [...presets];
+            const providers = presets.filter((provider) => provider.id !== 'chatgpt-plan' || existing?.provider === 'chatgpt-plan');
             if (existing && !providers.some((preset) => preset.id === existing.provider))
                 providers.push({
                     id: existing.provider,
@@ -1428,6 +1437,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     ...connection(),
                     name: localName || name.value.trim() || uniqueName(savedNameFor(provider.value, id)),
                     provider: provider.value,
+                    chatgptAccountId: provider.value === 'chatgpt-plan' ? existing?.chatgptAccountId : undefined,
                     apiUrl: apiUrl.value.trim(),
                     apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
                     externalModelName: id.trim(),
@@ -1675,6 +1685,240 @@ window.addEventListener('DOMContentLoaded', () => {
             setStatus(status, result.message || 'Generation succeeded.');
         }, status, true));
     }
+    async function openChatGPTPlan() {
+        const { body, status } = openModal('Use your ChatGPT plan');
+        let selectedId = '';
+        let initialized = false;
+        const invoke = async (channel, payload) => {
+            const result = await electron_1.ipcRenderer.invoke(channel, payload);
+            requireSuccess(result);
+            return result;
+        };
+        const render = async () => {
+            const result = await invoke('storage:chatgpt-accounts');
+            if (!body.isConnected)
+                return;
+            const accounts = Array.isArray(result.accounts) ? result.accounts : [];
+            if (!initialized) {
+                selectedId = accounts.find((item) => item.connected)?.id || '';
+                initialized = true;
+            }
+            body.replaceChildren();
+            body.append(element('p', '', 'Use your shared ChatGPT plan allowance. Separate from API-key billing.'));
+            const usage = element('a', 'agy-link', 'Manage usage');
+            usage.href = 'https://chatgpt.com/settings/usage';
+            usage.target = '_blank';
+            usage.rel = 'noopener noreferrer';
+            body.append(usage);
+            const account = selectField(body, 'ChatGPT account', 'agy-chatgpt-account', [
+                ['', 'Add another account'],
+                ...accounts.map((item) => [item.id, `${item.label} (${item.id.slice(0, 8)})`]),
+            ], selectedId);
+            const current = accounts.find((item) => item.id === selectedId);
+            account.addEventListener('change', () => {
+                selectedId = account.value;
+                void render().catch((error) => setStatus(status, String(error), true));
+            });
+            const accountSettings = current?.connected ? element('details', 'agy-chatgpt-account-settings') : body;
+            if (accountSettings !== body) {
+                accountSettings.append(element('summary', '', 'Account settings'));
+                body.append(accountSettings);
+            }
+            const label = field(accountSettings, 'Account label (optional)', 'agy-chatgpt-label', current?.label || '');
+            if (current)
+                body.append(element('p', 'agy-muted', `${current.connected ? (current.planUsage ? 'Using ChatGPT plan' : 'Plan use not authorized') : 'Reconnect required'}`));
+            const connect = async (enablePlan = false) => {
+                cancelModalOperation = () => {
+                    void electron_1.ipcRenderer.invoke('storage:chatgpt-login-cancel');
+                };
+                setStatus(status, 'Complete ChatGPT sign-in and consent in your browser.');
+                const controls = Array.from(body.querySelectorAll('button'));
+                controls.forEach((control) => {
+                    control.disabled = true;
+                });
+                const cancel = button('Cancel sign-in', async () => {
+                    await invoke('storage:chatgpt-login-cancel');
+                }, status);
+                body.append(cancel);
+                try {
+                    const signed = await invoke('storage:chatgpt-login', {
+                        accountId: account.value || undefined,
+                        label: label.value,
+                        enablePlan,
+                    });
+                    selectedId = signed.accountId;
+                    setStatus(status, signed.planUsage
+                        ? 'ChatGPT connected. Load models available to this account.'
+                        : 'Signed in, but plan use was not authorized. Choose Enable ChatGPT plan use to request it.');
+                }
+                finally {
+                    cancelModalOperation = undefined;
+                    cancel.remove();
+                    if (body.isConnected)
+                        await render();
+                }
+            };
+            const actions = element('div', 'agy-actions');
+            actions.append(button('Continue with ChatGPT', () => connect(), status, true));
+            if (current?.connected && !current.planUsage)
+                actions.append(button('Enable ChatGPT plan use', () => connect(true), status));
+            if (current?.connected)
+                actions.append(button('Sign out of ChatGPT', async () => {
+                    const signedOut = await invoke('storage:chatgpt-disconnect', current.id);
+                    setStatus(status, signedOut.message, !signedOut.revoked);
+                    await render();
+                }, status));
+            accountSettings.append(actions);
+            if (current?.usageBlocked) {
+                body.append(element('p', 'agy-error', 'ChatGPT plan usage is paused after a usage-limit error. Review Manage usage before retrying.'), button('Retry ChatGPT plan', async () => {
+                    await invoke('storage:chatgpt-resume-usage', current.id);
+                    await render();
+                }, status));
+            }
+            if (current?.needsWelcome) {
+                const welcome = element('div', 'agy-group');
+                welcome.append(element('h3', '', 'You’re using your ChatGPT plan'), element('p', '', 'Eligible usage in this addon uses your ChatGPT plan. Review app limits and credits in ChatGPT settings.'), button('Got it', async () => {
+                    await invoke('storage:chatgpt-welcome', current.id);
+                    await render();
+                }, status));
+                body.append(welcome);
+            }
+            if (!current?.connected || !current.planUsage)
+                return;
+            const modelArea = element('div', 'agy-group');
+            body.append(modelArea);
+            modelArea.append(element('h3', '', 'Choose models'));
+            modelArea.append(element('p', 'agy-muted', 'Select models to add together. Roles apply to the selection.'));
+            const search = field(modelArea, 'Search models', 'agy-chatgpt-search', '', 'search');
+            search.placeholder = 'Name or model ID';
+            const toolbar = element('div', 'agy-actions');
+            const count = element('span', 'agy-muted', 'Load models to begin.');
+            count.setAttribute('role', 'status');
+            const list = element('div', 'agy-chatgpt-list');
+            list.id = 'agy-chatgpt-models';
+            list.setAttribute('role', 'group');
+            list.setAttribute('aria-label', 'Available ChatGPT models');
+            const roles = element('div', 'agy-chatgpt-roles');
+            roles.append(element('span', 'agy-muted', 'Offer selected models as:'));
+            const planner = field(roles, 'Orchestrator', 'agy-chatgpt-planner', '', 'checkbox');
+            const executor = field(roles, 'Executor', 'agy-chatgpt-executor', '', 'checkbox');
+            const selected = new Set();
+            const limits = new Map();
+            const saved = new Set();
+            for (const item of (await storageAPI.getCustomModels()))
+                if (item.provider === 'chatgpt-plan' && item.chatgptAccountId === current.id)
+                    saved.add(item.externalModelName || '');
+            if (!modelArea.isConnected)
+                return;
+            let catalog = [];
+            const visible = () => catalog.filter((item) => (item.displayName + ' ' + item.id).toLowerCase().includes(search.value.trim().toLowerCase()));
+            const updateCount = () => {
+                count.textContent = selected.size + ' selected · ' + catalog.length + ' available';
+                add.disabled = !selected.size;
+            };
+            const draw = () => {
+                list.replaceChildren();
+                for (const item of visible()) {
+                    const row = element('div', 'agy-chatgpt-model-row');
+                    const choice = element('label', 'agy-chatgpt-choice');
+                    const check = element('input');
+                    check.type = 'checkbox';
+                    check.checked = selected.has(item.id);
+                    check.disabled = saved.has(item.id);
+                    check.setAttribute('aria-label', 'Select ' + item.displayName);
+                    check.addEventListener('change', () => {
+                        if (check.checked)
+                            selected.add(item.id);
+                        else
+                            selected.delete(item.id);
+                        updateCount();
+                    });
+                    const info = element('span', 'agy-chatgpt-model-info');
+                    info.append(element('strong', '', item.displayName), element('small', 'agy-muted', item.id));
+                    choice.append(check, info);
+                    row.append(choice);
+                    if (saved.has(item.id))
+                        row.append(element('span', 'agy-chatgpt-badge', 'Added'));
+                    else {
+                        const context = field(row, 'Context tokens', 'agy-chatgpt-context-' + catalog.indexOf(item), limits.get(item.id) || String(item.contextWindow || 32768), 'number');
+                        context.min = '1024';
+                        context.step = '1';
+                        context.setAttribute('aria-label', 'Context tokens for ' + item.displayName);
+                        limits.set(item.id, context.value);
+                        context.addEventListener('input', () => limits.set(item.id, context.value));
+                    }
+                    list.append(row);
+                }
+                if (!list.children.length)
+                    list.append(element('p', 'agy-muted', catalog.length ? 'No matching models.' : 'Load the models available to your account.'));
+                updateCount();
+            };
+            const load = button('Load ChatGPT models', async () => {
+                setStatus(status, 'Loading models…');
+                const found = await invoke('storage:chatgpt-models', current.id);
+                if (!modelArea.isConnected)
+                    return;
+                catalog = found.models || [];
+                for (const id of selected)
+                    if (!catalog.some((item) => item.id === id))
+                        selected.delete(id);
+                load.textContent = 'Refresh models';
+                draw();
+                setStatus(status, catalog.length
+                    ? 'Select models, then add them together.'
+                    : 'No eligible models were returned for this account.');
+            }, status);
+            const add = button('Add selected models', async () => {
+                if (!selected.size)
+                    throw new Error('Select at least one model.');
+                const choices = catalog
+                    .filter((item) => selected.has(item.id))
+                    .map((item) => {
+                    const value = Number(limits.get(item.id));
+                    if (!Number.isSafeInteger(value) || value < 1024)
+                        throw new Error('Enter a whole context limit of at least 1,024 for ' + item.displayName + '.');
+                    return {
+                        model: item.id,
+                        contextWindow: value,
+                        nativeRoles: [...(planner.checked ? ['orchestrator'] : []), ...(executor.checked ? ['executor'] : [])],
+                    };
+                });
+                const added = await invoke('storage:chatgpt-add-models', { accountId: current.id, models: choices });
+                if (!modelArea.isConnected)
+                    return;
+                for (const choice of choices)
+                    saved.add(choice.model);
+                for (const choice of choices)
+                    selected.delete(choice.model);
+                draw();
+                setStatus(status, added.message || 'Selected ChatGPT models added.');
+                await renderCustomModelsList();
+                footer.focus({ preventScroll: true });
+                setTimeout(updateCount, 0);
+            }, status, true);
+            toolbar.append(load, button('Select visible', () => {
+                for (const item of visible())
+                    if (!saved.has(item.id))
+                        selected.add(item.id);
+                draw();
+            }, status), button('Clear selection', () => {
+                selected.clear();
+                draw();
+            }, status));
+            const footer = element('div', 'agy-chatgpt-footer');
+            footer.tabIndex = -1;
+            footer.append(count, add);
+            modelArea.append(toolbar, list, roles, element('p', 'agy-muted', 'Unknown context limits start at 32,768 tokens. Verify limits before long conversations.'), footer);
+            search.addEventListener('input', draw);
+            draw();
+        };
+        try {
+            await render();
+        }
+        catch (error) {
+            setStatus(status, String(error), true);
+        }
+    }
     async function openDiagnostics() {
         const { body, status } = openModal('Proxy diagnostics');
         body.append(element('p', 'agy-muted', 'Measured requests from this proxy process only; restarting clears the history. Up to 200 completed requests are retained. Prompts, responses, URLs and credentials are not recorded. Gateway requests have separate history in its dashboard.'));
@@ -1841,7 +2085,7 @@ window.addEventListener('DOMContentLoaded', () => {
         addModel.id = 'agy-add-model';
         header.append(element('h2', '', 'Custom Models'), addModel);
         const actions = element('div', 'agy-actions');
-        actions.append(button('Discover local', discoverLocal), button('Import', () => openImportExport('import')), button('Export', () => openImportExport('export')), button('Remote gateway', openGateway), button('Diagnostics', openDiagnostics));
+        actions.append(button('Discover local', discoverLocal), button('Import', () => openImportExport('import')), button('Export', () => openImportExport('export')), button('Remote gateway', openGateway), button('ChatGPT plan', openChatGPTPlan), button('Diagnostics', openDiagnostics));
         const search = field(section, 'Search models', 'agy-model-search', searchTerm, 'search');
         search.placeholder = 'Search by name, model ID or provider';
         search.addEventListener('input', () => {

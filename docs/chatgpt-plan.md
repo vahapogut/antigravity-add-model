@@ -6,7 +6,7 @@ OpenAI's documentation describes open-source and locally hosted apps. It does no
 
 ## Account foundation (part 1)
 
-This change provides account registration, sign-in and storage as a service. It does **not** expose a settings screen, discover models or enable inference yet. Catalog/Responses transport and settings UI are separate contributions under [#144](https://github.com/vahapogut/antigravity-add-model/issues/144).
+This change provides account registration, sign-in and storage as a service. It is delivered separately from catalog/Responses transport and the settings UI under [#144](https://github.com/vahapogut/antigravity-add-model/issues/144).
 
 - Create ChatGPTPlan(directory, codec) with the addon's existing SecretCodec; no API keys or Codex credential files are used.
 - login(options, openBrowser) opens the system browser. A stable per-host ID and account-specific issued client ID are retained. State, PKCE, nonce, signature, issuer, audience and account identity are validated before storage changes.
@@ -34,4 +34,16 @@ Subscription requests use only https://api.openai.com/v1/responses with store:fa
 
 No API keys, custom headers, arbitrary endpoints or disabled TLS validation are accepted for this provider. Failures never silently choose API billing or another provider. Confirmed shared-plan exhaustion pauses that account until explicit retry. Truncated or failed streams do not report success or repeat tools. Successful generation probes require actual text.
 
-The manager exposes catalog discovery and atomic batch creation for the later settings UI. No renderer IPC or settings screen is added in this part. Context limits default conservatively to 32,768 when the catalog omits them; verify the real model limit before long conversations. This is local accounting, not a claim about provider limits.
+The manager exposes catalog discovery and atomic batch creation for the later settings UI. Renderer IPC and the settings screen are delivered in part 3. Context limits default conservatively to 32,768 when the catalog omits them; verify the real model limit before long conversations. This is local accounting, not a claim about provider limits.
+
+## Settings UI (part 3)
+
+1. In the addon custom-model settings, choose **Use your ChatGPT plan** and select a saved account or **Continue with ChatGPT**. Complete authorization yourself in the system browser.
+2. Enable plan use explicitly if an account has identity-only consent. Read the shared-plan notice and acknowledge it.
+3. Load the account catalog, search/select multiple models and review their context limits. Added entries are identified and skipped on retry; existing model edits are preserved.
+4. Opt in independently to offering these models as Orchestrator or Executor. Both choices start unchecked.
+5. Add the selected models in one atomic batch. Switch the selected account to refresh its catalog; selections and edited limits survive recoverable failures.
+
+Manage usage opens ChatGPT usage settings. A usage-limit pause requires explicit retry; sign-out cancels active local requests and reports whether remote revocation was confirmed. Account labels and status are exposed to the settings UI, never access/refresh tokens.
+
+The modal uses an internal scrollable model list and sticky actions. Account connection details can be collapsed after connection. Keyboard focus stays in the modal after successful batch addition.
