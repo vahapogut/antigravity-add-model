@@ -47,3 +47,7 @@ The manager exposes catalog discovery and atomic batch creation for the later se
 Manage usage opens ChatGPT usage settings. A usage-limit pause requires explicit retry; sign-out cancels active local requests and reports whether remote revocation was confirmed. Account labels and status are exposed to the settings UI, never access/refresh tokens.
 
 The modal uses an internal scrollable model list and sticky actions. Account connection details can be collapsed after connection. Keyboard focus stays in the modal after successful batch addition.
+
+## Native orchestration compatibility
+
+On standalone builds using the AICode role catalog, custom planner/executor selectors need the separately reviewed [AICode routing support (#120)](https://github.com/vahapogut/antigravity-add-model/pull/120). It is not bundled into the ChatGPT changes. The [validation report](chatgpt-plan-validation.md) distinguishes the base clean install from that integration variant; both exclude the private #139 quota patch.

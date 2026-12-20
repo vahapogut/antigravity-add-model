@@ -1,6 +1,6 @@
 # ChatGPT plan validation — 2026-12-20
 
-This separates automated checks, clean-package deployment, live provider transport and native app behavior. **The full integration is not ready for merge yet.**
+This separates automated checks, clean-package deployment, live provider transport and native app behavior. **The split has passed the automated checks and native runtime validation described below.**
 
 ## Code under test
 
@@ -40,10 +40,33 @@ The concurrent pair completed in 4,589 ms. Each initial response requested exact
 
 A first harness attempt could not read OS-backed credentials under its new profile. The profile was associated with the existing protected OS encryption state locally; no reauthorization or token-store format change was made. Earlier strict answer-format assertions were replaced by result-identity/count checks. Those attempts are not reported as provider/protocol failures.
 
-## Still required before ready
+## Native app validation completed (follow-up)
 
-- Launch and exercise the complete native app with a clean profile/package and no #139.
-- Verify actual native planner-to-executor handoff, not just the persistence of the selected pair. The preferred test pair is GPT-6.3-Astra plus DeepSeek Flash or Terra.
-- Exercise two simultaneous native UI conversations and confirm tool behavior there. The concurrent provider-transport test above does not claim this.
+[Sanitized native evidence](validation/chatgpt-native-2026-12-20.json).
 
-Prior production observations on the private patched installation remain separate and do not satisfy these clean-native-app requirements. Keep the reference #145 and dependent work in draft until the evidence is complete.
+A complete standalone 2.40.1 copy was deployed from the verified original vendor resources, using the normal installer and separate Electron/native data paths. The original language-server binary hash was verified unchanged. It reused existing protected authorization; the user completed privacy onboarding manually. Existing user conversations were not used for tests.
+
+### Distinguish the two clean-package variants
+
+- **Upstream 899cd94 + ChatGPT split, without #139 or #120:** native app startup and account recognition passed. With UseAICodeMendel enabled, custom entries were visible in addon settings but absent from native role selectors.
+- **The same clean copy + separate PR #120 (head 01d2f59d), still without #139:** native role selectors listed the custom models. Integration test commit 455d852 (not part of these ChatGPT PRs); build, 1,910 tests/3 skipped and lint passed, with the same 88 baseline warnings.
+
+PR #120 supplies the AICode role-catalog routing. It remains a separate dependency for orchestration on this AICode-enabled build; no private quota/renderer changes or PR #120 source are included in the ChatGPT split.
+
+### Actual planner/executor switching and native tools
+
+Planner: gpt-6.3-astra through ChatGPT plan. Executor: the existing DeepSeek Flash preset. A synthetic greeting-formatter task required native file reads/edits and a final review, with shell/terminal use explicitly excluded.
+
+The native turn completed in 20 seconds. The sanitized proxy sequence shows **Astra → DeepSeek (five calls) → Astra**, demonstrating implementation handoff and review rather than only a read-only planner answer. The agent changed greeting.cjs and created greeting.examples.json; separate Node verification passed seven functional cases and all five generated examples.
+
+### Two native conversations at once
+
+Two separate native windows had independent prepared drafts and disjoint fixture subfolders. Parallel B was sent first; Parallel C's additional implementation turn was sent while B was running. C's planner request at 12:42:45.836 preceded B's final planner/review request at 12:42:54.167; the combined sanitized sequence records their interleaved requests. Both native turns completed (UI durations 20 seconds and 18 seconds).
+
+Independent verification passed seven greeting cases per subfolder, six generated examples for B, five for C, plus three positive/negative cases for C's new helper. Its helper example file and README were also present. These were native agent conversations and file tools, separate from the earlier JavaScript transport harness.
+
+### Selection persistence and evidence limits
+
+After the completed turns, settings still showed Astra as Orchestrator and DeepSeek Flash as Executor. The native role menu still listed custom Astra, Terra and DeepSeek entries.
+
+The source code and logs used here contain no #139. Existing authorization was reused, so this does not claim a new real OAuth registration. Raw logs, user conversations, private configuration, credential encryption state and vendor binaries are excluded. The published JSON contains only synthetic scenario results, selected model identifiers, sanitized timestamps and the original vendor binary hash.
