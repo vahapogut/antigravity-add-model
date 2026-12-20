@@ -13,8 +13,9 @@ const customRequest_1 = require("./proxy/customRequest");
 exports.GENERATION_PROBE_OUTPUT_TOKENS = 1024;
 /** A bounded response sink exercises the real request path without opening another listening port. */
 class ProbeResponse extends node_stream_1.Writable {
-    constructor() {
-        super(...arguments);
+    constructor(capturePlanFailure = false) {
+        super();
+        this.capturePlanFailure = capturePlanFailure;
         this.statusCode = 200;
         this.headersSent = false;
         this.bytes = 0;
@@ -28,13 +29,24 @@ class ProbeResponse extends node_stream_1.Writable {
         this.bytes += chunk.length;
         if (this.bytes > 256 * 1024)
             return done(new Error('Generation test response exceeds limit'));
+        if (this.capturePlanFailure) {
+            try {
+                // This is the proxy's redacted native error envelope, never an upstream response body.
+                const failure = JSON.parse(chunk.toString()).error;
+                if (typeof failure?.message === 'string')
+                    this.failureMessage = failure.message.slice(0, 600);
+            }
+            catch {
+                /* Successful generation chunks are not retained. */
+            }
+        }
         done();
     }
 }
 /** Explicitly invoked only. One short generation; no retries, tools, user prompt or fallback models. */
 async function runGenerationProbe(input) {
     const startedAt = Date.now();
-    const response = new ProbeResponse();
+    const response = new ProbeResponse(input.provider === 'chatgpt-plan');
     response.on('error', () => { });
     const model = {
         ...input,
@@ -56,7 +68,9 @@ async function runGenerationProbe(input) {
         return {
             success: false,
             status: response.statusCode,
-            error: `Generation failed (HTTP ${response.statusCode}). Check model access, provider quota, configuration and the ${exports.GENERATION_PROBE_OUTPUT_TOKENS}-token test output limit.`,
+            error: response.failureMessage
+                ? `Generation failed (HTTP ${response.statusCode}). ${response.failureMessage}`
+                : `Generation failed (HTTP ${response.statusCode}). Check model access, provider quota, configuration and the ${exports.GENERATION_PROBE_OUTPUT_TOKENS}-token test output limit.`,
         };
     return {
         success: true,

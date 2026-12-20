@@ -51,6 +51,7 @@ class ChatGPTPlan {
         this.now = now;
         this.signOutListeners = new Map();
         this.signingOut = new Set();
+        this.catalogs = new Map();
         this.filename = path.join(directory, 'chatgpt_accounts.json');
     }
     read() {
@@ -221,6 +222,7 @@ class ChatGPTPlan {
                     encryptedTokens: this.codec.encryptString(JSON.stringify(registration.tokens)),
                     planUsage: registration.tokens.scopes.includes(chatgptOAuth_1.CHATGPT_PLAN_SCOPE),
                 };
+                this.catalogs.delete(account.id);
                 if (existing)
                     file.accounts[file.accounts.indexOf(existing)] = account;
                 else
@@ -315,6 +317,7 @@ class ChatGPTPlan {
         }, signal);
     }
     async disconnect(id) {
+        this.catalogs.delete(id);
         this.signingOut.add(id);
         for (const cancel of this.signOutListeners.get(id) || [])
             cancel();
@@ -374,6 +377,36 @@ class ChatGPTPlan {
         finally {
             this.signingOut.delete(id);
         }
+    }
+    async models(id, signal, refresh = false) {
+        const token = await this.token(id, signal);
+        const cached = this.catalogs.get(id);
+        if (!refresh && cached && cached.expiresAt > this.now())
+            return structuredClone(cached.models);
+        const body = await (0, chatgptOAuth_1.chatgptJSON)(`${chatgptOAuth_1.CHATGPT_RESOURCE}/models`, { signal, headers: { Authorization: `Bearer ${token}` } }, this.fetcher);
+        if (!Array.isArray(body.models))
+            throw new chatgptOAuth_1.ChatGPTError('ChatGPT returned an unrecognized model catalog.', 502);
+        const models = body.models
+            .filter((m) => m &&
+            m.visibility === 'list' &&
+            typeof m.slug === 'string' &&
+            m.slug.length <= 200 &&
+            /^[\w.:-]+$/.test(m.slug))
+            .map((m) => ({
+            id: m.slug,
+            displayName: typeof m.display_name === 'string' ? m.display_name : m.slug,
+            ...(Number.isSafeInteger(m.context_window) && Number(m.context_window) > 0
+                ? { contextWindow: Number(m.context_window) }
+                : {}),
+            supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
+        }));
+        // Adding already-listed choices must not perform another network request per model.
+        if (!this.signingOut.has(id) && this.list().some((account) => account.id === id && account.connected)) {
+            this.catalogs.set(id, { expiresAt: this.now() + 5 * 60000, models });
+            while (this.catalogs.size > 20)
+                this.catalogs.delete(this.catalogs.keys().next().value);
+        }
+        return structuredClone(models);
     }
 }
 exports.ChatGPTPlan = ChatGPTPlan;

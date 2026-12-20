@@ -25,3 +25,13 @@ Automated tests use temporary directories and a mock issuer with test-only signi
 - [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 - [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 - [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+
+## Catalog and Responses transport (part 2)
+
+The account catalog preserves server ordering and lists only models with visibility=list. It caches metadata for five minutes per account; explicit refresh bypasses the cache and credentials are checked even on cache hits. Models store an account reference, never tokens.
+
+Subscription requests use only https://api.openai.com/v1/responses with store:false and stream:true. Native instructions, history, local function calls and tool results are translated through the existing Responses translator. Unsupported subscription fields are removed; local functions are namespaced. Opaque reasoning replay is bounded and isolated by structured conversation/account/model identity and exact tool call arguments.
+
+No API keys, custom headers, arbitrary endpoints or disabled TLS validation are accepted for this provider. Failures never silently choose API billing or another provider. Confirmed shared-plan exhaustion pauses that account until explicit retry. Truncated or failed streams do not report success or repeat tools. Successful generation probes require actual text.
+
+The manager exposes catalog discovery and atomic batch creation for the later settings UI. No renderer IPC or settings screen is added in this part. Context limits default conservatively to 32,768 when the catalog omits them; verify the real model limit before long conversations. This is local accounting, not a claim about provider limits.

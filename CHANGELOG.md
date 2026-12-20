@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased — ChatGPT subscription catalog and Responses transport
+
+- Add account-specific catalogs and subscription-only Responses requests, with local tool/history translation and no automatic paid-API fallback.
+
 ### Unreleased — ChatGPT account sign-in and storage
 
 - Add opt-in ChatGPT registration, verified sign-in, encrypted account storage, serialized refresh and sign-out. Model transport and settings UI follow separately.

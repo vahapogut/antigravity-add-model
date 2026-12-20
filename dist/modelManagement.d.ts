@@ -3,6 +3,7 @@ import { loginGoogleAccount, GoogleLoginOptions } from './googleOAuth';
 import { prepareGoogleAccount } from './googleOnboarding';
 import { GoogleAccount, GooglePoolOptions, refreshGoogleAccount, fetchGoogleQuota } from './googleAccounts';
 export interface ProbeParams {
+    chatgptAccountId?: string;
     name?: string;
     provider: string;
     apiUrl: string;
@@ -43,10 +44,45 @@ export declare function createModelManager(directory: string, codec: SecretCodec
     now: () => number;
 }>): {
     store: ModelStore;
+    chatgptAddModels: (input: {
+        accountId: string;
+        models: {
+            model: string;
+            contextWindow?: number;
+            nativeRoles?: ("orchestrator" | "executor")[];
+        }[];
+    }) => Promise<{
+        success: boolean;
+        count: number;
+        skipped: number;
+        message: string;
+    }>;
     saveModel: (model: ModelEntry) => {
         success: boolean;
     };
     presets: () => readonly import("./providers").ProviderPreset[];
+    chatgptPlan: import("./chatgptPlan").ChatGPTPlan;
+    chatgptLogin(options: {
+        accountId?: string;
+        label?: string;
+        enablePlan?: boolean;
+    }): Promise<{
+        success: boolean;
+        accountId: string;
+        planUsage: boolean;
+        needsWelcome: boolean;
+    }>;
+    chatgptAddModel(input: {
+        accountId: string;
+        model: string;
+        contextWindow?: number;
+        nativeRoles?: ("orchestrator" | "executor")[];
+    }): Promise<{
+        success: boolean;
+        count: number;
+        skipped: number;
+        message: string;
+    }>;
     discoverModels: (input: ProbeParams) => Promise<{
         success: boolean;
         models: {

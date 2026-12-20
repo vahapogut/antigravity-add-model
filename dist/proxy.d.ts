@@ -5,6 +5,7 @@
  */
 import * as http from 'http';
 export interface CustomModel {
+    chatgptAccountId?: string;
     name: string;
     displayName: string;
     description: string;

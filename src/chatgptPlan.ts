@@ -32,11 +32,19 @@ interface AccountFile {
   hostId: string;
   accounts: Registration[];
 }
+export interface ChatGPTModel {
+  id: string;
+  displayName: string;
+  contextWindow?: number;
+  supportsVision?: boolean;
+}
+
 export class ChatGPTPlan {
   readonly filename: string;
   private loginController?: AbortController;
   private signOutListeners = new Map<string, Set<() => void>>();
   private signingOut = new Set<string>();
+  private catalogs = new Map<string, { expiresAt: number; models: ChatGPTModel[] }>();
   constructor(
     readonly directory: string,
     private codec: SecretCodec,
@@ -218,6 +226,7 @@ export class ChatGPTPlan {
           encryptedTokens: this.codec.encryptString(JSON.stringify(registration.tokens)),
           planUsage: registration.tokens!.scopes.includes(CHATGPT_PLAN_SCOPE),
         };
+        this.catalogs.delete(account.id);
         if (existing) file.accounts[file.accounts.indexOf(existing)] = account;
         else file.accounts.push(account);
         writeJsonAtomic(this.filename, file);
@@ -314,6 +323,7 @@ export class ChatGPTPlan {
     }, signal);
   }
   async disconnect(id: string) {
+    this.catalogs.delete(id);
     this.signingOut.add(id);
     for (const cancel of this.signOutListeners.get(id) || []) cancel();
     try {
@@ -366,6 +376,40 @@ export class ChatGPTPlan {
     } finally {
       this.signingOut.delete(id);
     }
+  }
+  async models(id: string, signal?: AbortSignal, refresh = false): Promise<ChatGPTModel[]> {
+    const token = await this.token(id, signal);
+    const cached = this.catalogs.get(id);
+    if (!refresh && cached && cached.expiresAt > this.now()) return structuredClone(cached.models);
+    const body = await chatgptJSON(
+      `${CHATGPT_RESOURCE}/models`,
+      { signal, headers: { Authorization: `Bearer ${token}` } },
+      this.fetcher,
+    );
+    if (!Array.isArray(body.models)) throw new ChatGPTError('ChatGPT returned an unrecognized model catalog.', 502);
+    const models: ChatGPTModel[] = (body.models as Record<string, unknown>[])
+      .filter(
+        (m): m is Record<string, unknown> & { slug: string } =>
+          m &&
+          m.visibility === 'list' &&
+          typeof m.slug === 'string' &&
+          m.slug.length <= 200 &&
+          /^[\w.:-]+$/.test(m.slug),
+      )
+      .map((m) => ({
+        id: m.slug,
+        displayName: typeof m.display_name === 'string' ? m.display_name : m.slug,
+        ...(Number.isSafeInteger(m.context_window) && Number(m.context_window) > 0
+          ? { contextWindow: Number(m.context_window) }
+          : {}),
+        supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
+      }));
+    // Adding already-listed choices must not perform another network request per model.
+    if (!this.signingOut.has(id) && this.list().some((account) => account.id === id && account.connected)) {
+      this.catalogs.set(id, { expiresAt: this.now() + 5 * 60_000, models });
+      while (this.catalogs.size > 20) this.catalogs.delete(this.catalogs.keys().next().value!);
+    }
+    return structuredClone(models);
   }
 }
 

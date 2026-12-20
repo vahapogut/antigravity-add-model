@@ -41,6 +41,9 @@ const http = __importStar(require("http"));
 const https = __importStar(require("https"));
 const crypto_1 = require("crypto");
 const string_decoder_1 = require("string_decoder");
+const chatgptPlan_1 = require("../chatgptPlan");
+const chatgptOAuth_1 = require("../chatgptOAuth");
+const chatgptProtocol_1 = require("../chatgptProtocol");
 const providers_1 = require("../providers");
 const googleAccounts_1 = require("../googleAccounts");
 const googlePoolPolicy_1 = require("../googlePoolPolicy");
@@ -79,18 +82,23 @@ function stopCustomRequests() {
     for (const controller of controllers)
         controller.abort();
     reasoningReplay_1.reasoningReplayCache.clear();
+    chatgptProtocol_1.chatgptReasoningReplay.clear();
 }
 class UpstreamError extends Error {
-    constructor(message, status = 502, retryable = true, retryAfter = 0, mayFallback = true, googleRateLimit) {
+    constructor(message, status = 502, retryable = true, retryAfter = 0, mayFallback = true, googleRateLimit, providerCode, providerRequestId) {
         super(message);
         this.status = status;
         this.retryable = retryable;
         this.retryAfter = retryAfter;
         this.mayFallback = mayFallback;
         this.googleRateLimit = googleRateLimit;
+        this.providerCode = providerCode;
+        this.providerRequestId = providerRequestId;
     }
 }
 function asUpstreamError(error) {
+    if (error instanceof chatgptOAuth_1.ChatGPTError)
+        return new UpstreamError(error.message, error.status, error.status === 503, 0, false, undefined, error.code, error.requestId);
     if (error instanceof subagentRouting_1.SubagentRoutingError)
         return new UpstreamError(error.message, error.status, false, 0, false);
     if (error instanceof googleAccounts_1.GoogleAccountError)
@@ -264,6 +272,9 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
     const deadline = Date.now() + (primary.retryBudgetMs ?? Math.max(primary.timeout ?? 120000, 120000));
     let failure = new UpstreamError('No configured model is currently available.', 503);
     let effectiveModel = primary;
+    const bufferedParts = [];
+    let bufferedBytes = 0;
+    const accountSubscriptions = [];
     const diagnostic = (0, diagnostics_1.beginDiagnosticRequest)({
         model: primary.name,
         provider: primary.provider,
@@ -277,6 +288,14 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
             throw new Error('Cancelled');
         prepared.context.modelName = effectiveModel.name;
         const routed = subagentRouting_1.subagentRouting.rewriteCandidate(candidate, prepared.context, resolveSubagent);
+        if (!isStream && effectiveModel.provider === 'chatgpt-plan') {
+            const parts = routed?.content?.parts || [];
+            bufferedBytes += JSON.stringify(parts).length;
+            if (bufferedBytes > 20 * 1024 * 1024)
+                throw new UpstreamError('ChatGPT response exceeds 20 MB.', 502, false, 0, false);
+            bufferedParts.push(...parts);
+            return;
+        }
         if (!res.headersSent)
             res.writeHead(200, {
                 'Content-Type': 'text/event-stream',
@@ -286,7 +305,7 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
         res.write(`data: ${JSON.stringify(envelope({ candidates: [routed] }, cloudEnvelope))}\n\n`);
     };
     try {
-        const chain = buildFallbackChain(primary, allModels);
+        const chain = primary.provider === 'chatgpt-plan' ? [primary] : buildFallbackChain(primary, allModels);
         modelLoop: for (let modelIndex = 0; modelIndex < chain.length; modelIndex++) {
             const model = chain[modelIndex];
             if (signal.aborted)
@@ -306,6 +325,11 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
             let modelFailed = false;
             const retries = kind === 'generation-test' ? 0 : Math.min(5, Math.max(0, model.maxRetries ?? 3));
             const cloudCode = model.provider === 'google-cloudcode';
+            const chatgpt = model.provider === 'chatgpt-plan';
+            const nativeConversation = originalBody.conversationId || originalBody.sessionId;
+            const chatgptScope = typeof nativeConversation === 'string' && nativeConversation
+                ? JSON.stringify([model.chatgptAccountId, model.externalModelName || model.name, nativeConversation])
+                : undefined;
             const opencode = !cloudCode && (0, providers_1.isOpencodeEndpoint)(model.apiUrl, model.provider);
             const accountCount = cloudCode && kind !== 'generation-test'
                 ? (model.googleAccounts || []).filter((account) => account.enabled !== false).length
@@ -336,6 +360,7 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                 let accountLease;
                 let totalTimer;
                 let headerLatencyMs;
+                let chatgptOutput = [];
                 const abort = () => request?.destroy(new Error('Cancelled'));
                 try {
                     if (signal.aborted)
@@ -386,6 +411,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         const body = (0, requestOptions_1.trimContext)(guardedBody, model.contextWindow, outputBudget);
                         const effectiveModel = outputBudget ? { ...model, maxOutputTokens: outputBudget } : model;
                         payload = (0, requestOptions_1.applyRequestOptions)(registry.translateRequest(model.provider, body, externalName, format, stateKey), effectiveModel, format, isStream, compactionEffort);
+                        if (chatgpt)
+                            payload = (0, chatgptProtocol_1.chatgptPlanPayload)(payload, chatgptScope);
                         const target = cloudCode || model.rawUrl
                             ? model.apiUrl
                             : registry.getProviderUrl(model.apiUrl, externalName, isStream, registry.getTranslator(model.provider, format));
@@ -393,6 +420,12 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         if (!['http:', 'https:'].includes(url.protocol))
                             throw new Error('Unsupported endpoint protocol');
                         headers = registry.getProviderHeaders(model.provider, cloudCode ? '' : model.apiKey, format, model.apiUrl);
+                        if (chatgpt) {
+                            (0, chatgptProtocol_1.assertChatGPTPlanModel)(model);
+                            accountSubscriptions.push((0, chatgptPlan_1.getChatGPTPlan)().onSignOut(model.chatgptAccountId, () => controller.abort()));
+                            headers.Authorization = `Bearer ${await (0, chatgptPlan_1.getChatGPTPlan)().token(model.chatgptAccountId, signal)}`;
+                            headers.Accept = 'text/event-stream';
+                        }
                         if (accountLease) {
                             url = new URL((0, googleAccounts_1.googleAccountEndpoint)(accountLease.account, model.apiUrl));
                             if (accountLease.account.authMode === 'antigravity' && !accountLease.account.project)
@@ -430,12 +463,20 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         }
                     }
                     catch (error) {
+                        if (error instanceof chatgptOAuth_1.ChatGPTError)
+                            throw error;
                         throw new UpstreamError(`Invalid model configuration: ${error.message}`, 400, false, 0, false);
                     }
+                    signal.throwIfAborted();
                     counts.upstreamAttempts += 1;
                     const upstreamStartedAt = Date.now();
                     const upstream = await new Promise((resolve, reject) => {
-                        request = (url.protocol === 'https:' ? https : http).request(url, { method: 'POST', headers, rejectUnauthorized: !model.allowUnauthorized }, resolve);
+                        request = (url.protocol === 'https:' ? https : http).request(url, {
+                            ...(chatgpt ? (0, chatgptOAuth_1.chatgptTLSOptions)() : {}),
+                            method: 'POST',
+                            headers,
+                            rejectUnauthorized: !model.allowUnauthorized,
+                        }, resolve);
                         request.once('error', reject);
                         request.setTimeout(model.idleTimeout ?? 30000, () => request?.destroy(new UpstreamError('Upstream idle timeout.', 504)));
                         totalTimer = setTimeout(() => request?.destroy(new UpstreamError('Upstream request timeout.', 504)), Math.min(model.timeout ?? 120000, remaining));
@@ -445,7 +486,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                     headerLatencyMs = Date.now() - upstreamStartedAt;
                     const status = upstream.statusCode || 502;
                     if (status < 200 || status >= 300) {
-                        const errorBody = status === 400 ||
+                        const errorBody = chatgpt ||
+                            status === 400 ||
                             status === 422 ||
                             (cloudCode && [403, 429].includes(status)) ||
                             (opencode && [401, 403].includes(status))
@@ -457,6 +499,16 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         const retryAfter = decision?.retryAfterMs ?? (0, requestOptions_1.parseRetryAfter)(upstream.headers['retry-after']);
                         const hint = status === 400 || status === 422 ? toolSchemaErrorHint(errorBody) : '';
                         upstream.destroy();
+                        if (chatgpt) {
+                            let parsed;
+                            try {
+                                parsed = JSON.parse(errorBody);
+                            }
+                            catch {
+                                /* Never expose a provider body. */
+                            }
+                            throw (0, chatgptProtocol_1.chatgptPlanFailure)(status, parsed, upstream.headers['x-request-id']);
+                        }
                         throw new UpstreamError(`${cloudCode
                             ? decision && status === 403
                                 ? 'Google Cloud Code reported a rate or quota limit (HTTP 403). Respect the provider retry/reset delay; signing in again does not increase quota.'
@@ -465,7 +517,10 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                                 ? (0, providers_1.describeOpencodeAccessError)(status, errorBody)
                                 : `Upstream returned HTTP ${status}.`}${hint}`, status, !!decision || status === 408 || status === 429 || status >= 500, retryAfter, status !== 400 && status !== 422, decision);
                     }
-                    if (isStream && String(upstream.headers['content-type']).includes('text/event-stream')) {
+                    // Some intermediaries omit/replace the MIME header. Verify actual SSE framing and
+                    // response.completed instead; JSON/HTML responses still cannot become a success.
+                    if ((isStream || chatgpt) &&
+                        (chatgpt || String(upstream.headers['content-type']).includes('text/event-stream'))) {
                         const decoder = new string_decoder_1.StringDecoder('utf8');
                         let buffer = '';
                         let dataLines = [];
@@ -479,6 +534,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                                 return;
                             let chunk;
                             if (data.trim() === '[DONE]') {
+                                if (chatgpt)
+                                    return; // Only response.completed confirms success for this route.
                                 terminal = true;
                                 // Some compatible endpoints omit finish_reason. Flush remaining
                                 // text/tools through validation, but never replay a finalized context.
@@ -494,6 +551,12 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                                     throw new UpstreamError('Upstream sent malformed SSE JSON.');
                                 }
                             }
+                            if (chatgpt && (chunk.error || chunk.type === 'error' || chunk.type === 'response.failed'))
+                                throw (0, chatgptProtocol_1.chatgptPlanFailure)(502, chunk.response || chunk, upstream.headers['x-request-id']);
+                            if (chatgpt && chunk.type === 'response.incomplete')
+                                throw new UpstreamError('ChatGPT response was incomplete. The request was not replayed.', 502, false, 0, false);
+                            if (chatgpt && chunk.type === 'response.completed' && Array.isArray(chunk.response?.output))
+                                chatgptOutput = chunk.response.output;
                             if (chunk.error || chunk.type === 'error' || chunk.type === 'response.failed')
                                 throw new UpstreamError('Upstream reported a stream error.');
                             if (cloudCode && chunk.response)
@@ -588,6 +651,20 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                             throw new UpstreamError('Upstream stream ended before completion.', 502, false);
                         if (!finalReason)
                             writeCandidate({ content: { parts: [], role: 'model' }, finishReason: 'STOP', index: 0 });
+                        if (chatgpt && !isStream) {
+                            if (kind === 'generation-test' &&
+                                !bufferedParts.some((value) => {
+                                    const part = value;
+                                    return !part.thought && typeof part.text === 'string' && part.text.trim();
+                                }))
+                                throw new UpstreamError('ChatGPT did not return generated text for the test.', 502, false, 0, false);
+                            res.writeHead(200, { 'Content-Type': 'application/json' });
+                            res.end(JSON.stringify(envelope({
+                                candidates: [
+                                    { content: { role: 'model', parts: bufferedParts }, finishReason: 'STOP', index: 0 },
+                                ],
+                            }, cloudEnvelope)));
+                        }
                     }
                     else {
                         let size = 0;
@@ -662,6 +739,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                             ...replayCalls,
                         ]);
                     circuits.succeed(circuitKey);
+                    if (chatgpt && !signal.aborted)
+                        chatgptProtocol_1.chatgptReasoningReplay.remember(chatgptScope, chatgptOutput);
                     completed = true;
                     accountLease?.release({ status, latencyMs: headerLatencyMs });
                     counts.succeeded += 1;
@@ -670,6 +749,14 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                 }
                 catch (error) {
                     failure = asUpstreamError(error);
+                    if (chatgpt && failure.providerCode === 'subscription_sharing_usage_limit_exceeded') {
+                        try {
+                            await (0, chatgptPlan_1.getChatGPTPlan)().pauseUsage(model.chatgptAccountId);
+                        }
+                        catch {
+                            /* Preserve the provider failure. */
+                        }
+                    }
                     accountLease?.release({
                         status: failure.status,
                         retryAfterMs: failure.googleRateLimit
@@ -679,6 +766,10 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         cancelled: signal.aborted,
                     });
                     if (signal.aborted) {
+                        circuits.cancel(circuitKey);
+                        break modelLoop;
+                    }
+                    if (chatgpt && failure.providerCode && [400, 401, 403, 429].includes(failure.status)) {
                         circuits.cancel(circuitKey);
                         break modelLoop;
                     }
@@ -719,15 +810,21 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                 circuits.fail(circuitKey, model.circuitBreaker);
             else
                 circuits.cancel(circuitKey);
-            if (!failure.mayFallback)
+            if (chatgpt || !failure.mayFallback)
                 break;
         }
         if (!signal.aborted && !res.writableEnded && !res.destroyed) {
             if (res.headersSent)
-                res.write(`event: error\ndata: ${JSON.stringify({ error: { message: failure.message, code: failure.status } })}\n\n`);
+                res.write(`event: error\ndata: ${JSON.stringify({ error: { message: failure.message, code: failure.status, providerCode: failure.providerCode, requestId: failure.providerRequestId } })}\n\n`);
             else {
                 res.writeHead(failure.status, { 'Content-Type': 'application/json' });
-                res.write(JSON.stringify({ error: { message: failure.message } }));
+                res.write(JSON.stringify({
+                    error: {
+                        message: failure.message,
+                        providerCode: failure.providerCode,
+                        requestId: failure.providerRequestId,
+                    },
+                }));
             }
             res.end();
         }
@@ -740,6 +837,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
         }
     }
     finally {
+        for (const unsubscribe of accountSubscriptions)
+            unsubscribe();
         res.removeListener('close', onClose);
         controllers.delete(controller);
         counts.active -= 1;
