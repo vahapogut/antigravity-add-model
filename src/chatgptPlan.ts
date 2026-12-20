@@ -226,10 +226,10 @@ export class ChatGPTPlan {
           encryptedTokens: this.codec.encryptString(JSON.stringify(registration.tokens)),
           planUsage: registration.tokens!.scopes.includes(CHATGPT_PLAN_SCOPE),
         };
+        this.catalogs.delete(account.id);
         if (existing) file.accounts[file.accounts.indexOf(existing)] = account;
         else file.accounts.push(account);
         writeJsonAtomic(this.filename, file);
-        this.catalogs.delete(account.id);
         return {
           success: true,
           accountId: account.id,
@@ -387,9 +387,9 @@ export class ChatGPTPlan {
       this.fetcher,
     );
     if (!Array.isArray(body.models)) throw new ChatGPTError('ChatGPT returned an unrecognized model catalog.', 502);
-    const models: ChatGPTModel[] = body.models
+    const models: ChatGPTModel[] = (body.models as Record<string, unknown>[])
       .filter(
-        (m) =>
+        (m): m is Record<string, unknown> & { slug: string } =>
           m &&
           m.visibility === 'list' &&
           typeof m.slug === 'string' &&
@@ -399,7 +399,9 @@ export class ChatGPTPlan {
       .map((m) => ({
         id: m.slug,
         displayName: typeof m.display_name === 'string' ? m.display_name : m.slug,
-        ...(Number.isSafeInteger(m.context_window) && m.context_window > 0 ? { contextWindow: m.context_window } : {}),
+        ...(Number.isSafeInteger(m.context_window) && Number(m.context_window) > 0
+          ? { contextWindow: Number(m.context_window) }
+          : {}),
         supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
       }));
     // Adding already-listed choices must not perform another network request per model.

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 /** Bounded opaque reasoning replay; isolated by a structured native conversation ID and account/model. */
 export class ChatGPTReasoningReplay {
-  private entries = new Map<string, { expiresAt: number; signature: string; items: unknown[] }>();
+  private entries = new Map<string, { expiresAt: number; signature: string; items: Record<string, unknown>[] }>();
   private signature(item: Record<string, unknown>) {
     return createHash('sha256')
       .update(JSON.stringify([item.name, item.arguments]))
@@ -55,23 +55,37 @@ export class ChatGPTReasoningReplay {
 }
 export const chatgptReasoningReplay = new ChatGPTReasoningReplay();
 
-export function chatgptPlanPayload(payload: Record<string, any>, scope?: string) {
+interface PlanPayload extends Record<string, unknown> {
+  input: Record<string, unknown>[];
+  tools?: { type: 'namespace'; name: string; description: string; tools: Record<string, unknown>[] }[];
+}
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+export function chatgptPlanPayload(payload: Record<string, unknown>, scope?: string): PlanPayload {
   const allowed = ['model', 'input', 'instructions', 'reasoning', 'text', 'parallel_tool_calls'];
-  const result: Record<string, any> = { store: false, stream: true, include: ['reasoning.encrypted_content'] };
+  if (!Array.isArray(payload.input) || !payload.input.every(record))
+    throw new ChatGPTError('ChatGPT plan input must contain the complete message history.', 400);
+  const result: PlanPayload = {
+    input: payload.input,
+    store: false,
+    stream: true,
+    include: ['reasoning.encrypted_content'],
+  };
   for (const key of allowed) if (payload[key] !== undefined) result[key] = payload[key];
   result.input = chatgptReasoningReplay.restore(scope, result.input);
   if (Array.isArray(payload.tools) && payload.tools.length) {
-    if (payload.tools.some((tool: any) => tool.type !== 'function'))
+    if (!payload.tools.every((tool) => record(tool) && tool.type === 'function'))
       throw new ChatGPTError("ChatGPT plan models support only the addon's local function tools.", 400);
     result.tools = [
       {
         type: 'namespace',
         name: 'antigravity',
         description: 'Tools executed by the Antigravity client.',
-        tools: payload.tools,
+        tools: payload.tools as Record<string, unknown>[],
       },
     ];
-    result.input = result.input.map((item: any) =>
+    result.input = result.input.map((item) =>
       item.type === 'function_call' ? { ...item, namespace: 'antigravity' } : item,
     );
   }

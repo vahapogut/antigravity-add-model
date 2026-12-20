@@ -222,12 +222,12 @@ class ChatGPTPlan {
                     encryptedTokens: this.codec.encryptString(JSON.stringify(registration.tokens)),
                     planUsage: registration.tokens.scopes.includes(chatgptOAuth_1.CHATGPT_PLAN_SCOPE),
                 };
+                this.catalogs.delete(account.id);
                 if (existing)
                     file.accounts[file.accounts.indexOf(existing)] = account;
                 else
                     file.accounts.push(account);
                 (0, modelStore_1.writeJsonAtomic)(this.filename, file);
-                this.catalogs.delete(account.id);
                 return {
                     success: true,
                     accountId: account.id,
@@ -395,7 +395,9 @@ class ChatGPTPlan {
             .map((m) => ({
             id: m.slug,
             displayName: typeof m.display_name === 'string' ? m.display_name : m.slug,
-            ...(Number.isSafeInteger(m.context_window) && m.context_window > 0 ? { contextWindow: m.context_window } : {}),
+            ...(Number.isSafeInteger(m.context_window) && Number(m.context_window) > 0
+                ? { contextWindow: Number(m.context_window) }
+                : {}),
             supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
         }));
         // Adding already-listed choices must not perform another network request per model.

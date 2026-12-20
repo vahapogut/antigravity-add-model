@@ -651,7 +651,10 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                             writeCandidate({ content: { parts: [], role: 'model' }, finishReason: 'STOP', index: 0 });
                         if (chatgpt && !isStream) {
                             if (kind === 'generation-test' &&
-                                !bufferedParts.some((part) => !part.thought && typeof part.text === 'string' && part.text.trim()))
+                                !bufferedParts.some((value) => {
+                                    const part = value;
+                                    return !part.thought && typeof part.text === 'string' && part.text.trim();
+                                }))
                                 throw new UpstreamError('ChatGPT did not return generated text for the test.', 502, false, 0, false);
                             res.writeHead(200, { 'Content-Type': 'application/json' });
                             res.end(JSON.stringify(envelope({

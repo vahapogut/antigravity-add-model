@@ -68,15 +68,25 @@ class ChatGPTReasoningReplay {
 }
 exports.ChatGPTReasoningReplay = ChatGPTReasoningReplay;
 exports.chatgptReasoningReplay = new ChatGPTReasoningReplay();
+function record(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+}
 function chatgptPlanPayload(payload, scope) {
     const allowed = ['model', 'input', 'instructions', 'reasoning', 'text', 'parallel_tool_calls'];
-    const result = { store: false, stream: true, include: ['reasoning.encrypted_content'] };
+    if (!Array.isArray(payload.input) || !payload.input.every(record))
+        throw new chatgptOAuth_1.ChatGPTError('ChatGPT plan input must contain the complete message history.', 400);
+    const result = {
+        input: payload.input,
+        store: false,
+        stream: true,
+        include: ['reasoning.encrypted_content'],
+    };
     for (const key of allowed)
         if (payload[key] !== undefined)
             result[key] = payload[key];
     result.input = exports.chatgptReasoningReplay.restore(scope, result.input);
     if (Array.isArray(payload.tools) && payload.tools.length) {
-        if (payload.tools.some((tool) => tool.type !== 'function'))
+        if (!payload.tools.every((tool) => record(tool) && tool.type === 'function'))
             throw new chatgptOAuth_1.ChatGPTError("ChatGPT plan models support only the addon's local function tools.", 400);
         result.tools = [
             {

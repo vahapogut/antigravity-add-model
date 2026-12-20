@@ -1,37 +1,49 @@
-# ChatGPT plan models
+# ChatGPT plan integration (preview)
 
-Connect an eligible ChatGPT account using the official [Sign in with ChatGPT flow for open-source/local apps](https://developers.openai.com/siwc/token-sharing-open-source). This is separate from the OpenAI API-key provider. Availability and usage limits depend on your account, workspace and OpenAI's preview rollout. No existing Codex credentials are imported.
+This opt-in integration uses OpenAI's **Sign in with ChatGPT preview**, which may change or become unavailable. It does not add quota. Eligible requests count against the selected account's ChatGPT plan; Plus users share the five-hour usage limit across apps. API-key billing is separate, and this addon does not fall back to paid API access.
 
-## Connect and select a model
+OpenAI's documentation describes open-source and locally hosted apps. It does not specifically address an addon running inside another company's product. Users must judge that risk themselves, as with this addon's Google account pool.
 
-1. Open the addon's custom model manager and choose **ChatGPT plan**.
-2. Select a saved account or **Add another ChatGPT account**, then choose **Continue with ChatGPT**. Complete registration and consent in your system browser. A returning account reuses its registration and this machine's host ID.
-3. If you signed in without granting plan usage, choose **Enable ChatGPT plan use** before requesting models.
-4. Choose **Load ChatGPT models**, search the checklist and select one or several models. **Select visible** selects the current search results; selections and per-model context edits survive filtering and failed requests. Review each context limit and choose **Add selected models** to save the batch together. Already-saved entries show **Added** and are not overwritten. **Refresh models** refreshes the account's catalog. The model IDs and order come from the account, not a hard-coded list.
-5. Select a saved entry in Antigravity. Its label includes **ChatGPT plan**, the account label and a short account identifier. Orchestrator and Executor availability are separate opt-in checkboxes applied to the selected batch. Account reconnect/sign-out controls are under **Account settings**.
+## Account foundation (part 1)
 
-If the catalog does not report a context limit, the addon initially uses a conservative 32,768-token local limit. Verify the selected model's limits before increasing it. The saved output budget is used for the addon's local context accounting; it is not sent as `max_output_tokens`, which this preview route does not accept.
+This change provides account registration, sign-in and storage as a service. It is delivered separately from catalog/Responses transport and the settings UI under [#144](https://github.com/vahapogut/antigravity-add-model/issues/144).
 
-**Manage usage** opens [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage). Usage is shared with other apps using your plan; this does not create a separate allowance. A confirmed plan usage-limit error pauses that saved account across restarts. After resolving the limit, choose **Retry ChatGPT plan** explicitly. The addon does not silently switch to paid API-key billing.
+- Create ChatGPTPlan(directory, codec) with the addon's existing SecretCodec; no API keys or Codex credential files are used.
+- login(options, openBrowser) opens the system browser. A stable per-host ID and account-specific issued client ID are retained. State, PKCE, nonce, signature, issuer, audience and account identity are validated before storage changes.
+- list() returns account labels, connection and consent state, never tokens or client IDs. token(id, signal) is for trusted main-process code only; never expose its result through renderer IPC or logs.
+- Tokens are encrypted using the supplied codec and written atomically. Refreshes use an exclusive file lock across processes. An abandoned lock is not stolen: close addon processes before recovering it.
+- Refresh rotation is persisted before further identity validation; unverified credentials cannot be used. Terminal revocation clears credentials, while transient failures preserve them.
+- disconnect(id) cancels registered local requests, attempts bounded remote revocation and clears local credentials. An unconfirmed remote revocation is reported explicitly; disconnect the app in ChatGPT settings if needed.
+- The account file is local-only chatgpt_accounts.json, beside the addon's configuration. Do not export it, copy it to another machine or include it in bug reports.
 
-## Credentials and sign-out
+## Validation scope
 
-Registrations are stored in `chatgpt_accounts.json` beside the addon's other private settings. Tokens are encrypted with the existing local secret codec, never sent to the renderer, and excluded from model exports. Saved models contain only an opaque account reference. Importing such a model on another machine does not transfer a login: reconnect and add a model there.
+Automated tests use temporary directories and a mock issuer with test-only signing keys. They do not use a real account, modify the vendor app, include #139 or claim a live tool round trip. Clean standalone deployment, live tools, planner/executor switching and concurrent conversations must be reported separately before the full integration is ready.
 
-Access renewal is serialized with a local lock to avoid races with rotating refresh tokens. If the process stops while owning `chatgpt_accounts.json.lock`, close all addon instances before recovering the stale lock. Do not remove a lock while another process is active. Revoked credentials require reconnecting the account; temporary failures preserve the stored session.
+## Official references
 
-**Sign out** cancels local requests for that account, attempts remote refresh-token revocation with bounded retry, and clears its local tokens. The account/client registration and host ID remain for later sign-in. If remote revocation cannot be confirmed, the UI says so; disconnect the app in ChatGPT Settings as well. Never copy this credential file into source control, support reports or a shared Drive folder.
+- [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+- [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+- [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
-## Transport and limits
+## Catalog and Responses transport (part 2)
 
-OAuth, catalog and inference requests trust the operating system's certificate roots alongside Node's bundled roots when the runtime supports `tls.getCACertificates('system')`. Certificate-chain and hostname checks remain enabled. This supports environments with trusted HTTPS inspection certificates without accepting arbitrary/self-signed certificates. A TLS trust failure is reported separately from cancellation. The addon does not edit the machine's trust store.
+The account catalog preserves server ordering and lists only models with visibility=list. It caches metadata for five minutes per account; explicit refresh bypasses the cache and credentials are checked even on cache hits. Models store an account reference, never tokens.
 
-The account's validated catalog is cached in memory for up to five minutes; adding multiple models uses it without another discovery request per model. Credentials and plan permission are checked even when using cached metadata. Refresh explicitly to request a new catalog. Saving validates the entire batch before one atomic write; a failure leaves the selection available for retry.
+Subscription requests use only https://api.openai.com/v1/responses with store:false and stream:true. Native instructions, history, local function calls and tool results are translated through the existing Responses translator. Unsupported subscription fields are removed; local functions are namespaced. Opaque reasoning replay is bounded and isolated by structured conversation/account/model identity and exact tool call arguments.
 
-Requests use the fixed public `https://api.openai.com/v1/responses` endpoint, `store: false`, `stream: true`, and the complete translated history. System instructions become Responses instructions. Local function tools are grouped in a namespace. Opaque reasoning needed for tool continuations is cached briefly in memory, isolated by structured conversation ID, account, model and matching call arguments. No reasoning is reconstructed from prompt text.
+No API keys, custom headers, arbitrary endpoints or disabled TLS validation are accepted for this provider. Failures never silently choose API billing or another provider. Confirmed shared-plan exhaustion pauses that account until explicit retry. Truncated or failed streams do not report success or repeat tools. Successful generation probes require actual text.
 
-Only `response.completed` is success. Incomplete, disconnected or failed streams remain failures; partial output is never automatically replayed. Function calls remain buffered until successful completion. Subscription error codes and sanitized provider request IDs are preserved for troubleshooting, without exposing provider bodies or tokens. Unsupported preview parameters are omitted. API URLs, custom headers, extra body overrides and API keys cannot override the plan transport.
+The manager exposes catalog discovery and atomic batch creation for the later settings UI. Renderer IPC and the settings screen are delivered in part 3. Context limits default conservatively to 32,768 when the catalog omits them; verify the real model limit before long conversations. This is local accounting, not a claim about provider limits.
 
-This integration uses client-side Antigravity tools, not hosted Responses tools or Codex app-server. It does not change Antigravity's renderer, native quota checks or task engine. Native orchestration and account eligibility still require validation in the installed app; automated mock-provider tests do not establish live OAuth or plan access.
+## Settings UI (part 3)
 
-Official contracts: [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+1. In the addon custom-model settings, choose **Use your ChatGPT plan** and select a saved account or **Continue with ChatGPT**. Complete authorization yourself in the system browser.
+2. Enable plan use explicitly if an account has identity-only consent. Read the shared-plan notice and acknowledge it.
+3. Load the account catalog, search/select multiple models and review their context limits. Added entries are identified and skipped on retry; existing model edits are preserved.
+4. Opt in independently to offering these models as Orchestrator or Executor. Both choices start unchecked.
+5. Add the selected models in one atomic batch. Switch the selected account to refresh its catalog; selections and edited limits survive recoverable failures.
+
+Manage usage opens ChatGPT usage settings. A usage-limit pause requires explicit retry; sign-out cancels active local requests and reports whether remote revocation was confirmed. Account labels and status are exposed to the settings UI, never access/refresh tokens.
+
+The modal uses an internal scrollable model list and sticky actions. Account connection details can be collapsed after connection. Keyboard focus stays in the modal after successful batch addition.

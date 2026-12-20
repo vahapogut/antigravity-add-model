@@ -55,7 +55,12 @@ afterEach(async () => {
     });
   for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true });
 });
-async function fixture(reply: (body: any, res: http.ServerResponse) => void) {
+interface FixtureBody {
+  tools: { type: string; tools?: Record<string, unknown>[] }[];
+  input: Record<string, unknown>[];
+  [key: string]: unknown;
+}
+async function fixture(reply: (body: FixtureBody, res: http.ServerResponse) => void) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-transport-'));
   directories.push(directory);
   fs.writeFileSync(
@@ -223,7 +228,7 @@ describe('ChatGPT plan production transport against isolated HTTP fixtures', () 
     expect(network.requests).toHaveLength(1);
   });
   it('round-trips one function call/result without executing or duplicating the tool', async () => {
-    const bodies: any[] = [];
+    const bodies: FixtureBody[] = [];
     const { model } = await fixture((body, res) => {
       bodies.push(body);
       expect(body.tools[0].type).toBe('namespace');
@@ -260,7 +265,9 @@ describe('ChatGPT plan production transport against isolated HTTP fixtures', () 
     const first = new Sink();
     await runCustomModelRequest(first as never, model, { ...request, tools }, false, [model]);
     expect(first.statusCode, first.text()).toBe(200);
-    const call = JSON.parse(first.text()).response.candidates[0].content.parts.find((part: any) => part.functionCall);
+    const call = JSON.parse(first.text()).response.candidates[0].content.parts.find(
+      (part: { functionCall?: { name: string; id: string } }) => part.functionCall,
+    );
     expect(call.functionCall.name).toBe('fixture_echo');
     const second = new Sink();
     await runCustomModelRequest(
@@ -291,8 +298,8 @@ describe('ChatGPT plan production transport against isolated HTTP fixtures', () 
     );
     expect(second.text()).toContain('verified');
     expect(network.requests).toHaveLength(2);
-    const emittedCall = bodies[1].input.find((item: any) => item.type === 'function_call');
-    const emittedResult = bodies[1].input.find((item: any) => item.type === 'function_call_output');
+    const emittedCall = bodies[1].input.find((item) => item.type === 'function_call');
+    const emittedResult = bodies[1].input.find((item) => item.type === 'function_call_output');
     expect(emittedCall.namespace).toBe('antigravity');
     expect(emittedResult.call_id).toBe(emittedCall.call_id);
   });

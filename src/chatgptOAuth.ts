@@ -83,7 +83,7 @@ export async function chatgptJSON(
   url: string,
   init: RequestInit = {},
   fetcher: Fetcher = fetchChatGPT,
-): Promise<Record<string, any>> {
+): Promise<Record<string, unknown>> {
   const signal = AbortSignal.any([AbortSignal.timeout(15_000), ...(init.signal ? [init.signal] : [])]);
   let response: Response;
   try {
@@ -122,7 +122,7 @@ export async function chatgptJSON(
     reader?.releaseLock();
   }
   const bytes = Buffer.concat(chunks).toString('utf8');
-  let body: Record<string, any>;
+  let body: Record<string, unknown>;
   try {
     body = JSON.parse(bytes);
   } catch {
@@ -131,7 +131,8 @@ export async function chatgptJSON(
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new ChatGPTError('ChatGPT returned an invalid response.', 502);
   if (!response.ok) {
-    const code = typeof body.error === 'string' ? body.error : body.error?.code;
+    const detail = body.error && typeof body.error === 'object' ? (body.error as Record<string, unknown>) : {};
+    const code = typeof body.error === 'string' ? body.error : typeof detail.code === 'string' ? detail.code : '';
     const terminal = [
       'invalid_grant',
       'invalid_refresh_token',
@@ -202,11 +203,16 @@ export function verifyChatGPTIdentity(
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
     if (header.alg !== 'RS256' || typeof header.kid !== 'string' || header.crit !== undefined) throw new Error();
     const keys = (jwks.keys || []).filter(
-      (key: any) =>
-        key?.kid === header.kid &&
-        key.kty === 'RSA' &&
-        (!key.alg || key.alg === 'RS256') &&
-        (!key.use || key.use === 'sig'),
+      (value): value is JsonWebKey & { kid: string; alg?: string; use?: string } => {
+        if (!value || typeof value !== 'object') return false;
+        const key = value as Record<string, unknown>;
+        return (
+          key.kid === header.kid &&
+          key.kty === 'RSA' &&
+          (!key.alg || key.alg === 'RS256') &&
+          (!key.use || key.use === 'sig')
+        );
+      },
     );
     if (keys.length !== 1) throw new Error();
     const publicKey = createPublicKey({ key: keys[0] as JsonWebKey, format: 'jwk' });
@@ -246,7 +252,13 @@ export async function validateChatGPTIdentity(
   now: number,
 ) {
   const jwks = await chatgptJSON(`${CHATGPT_ISSUER}/.well-known/jwks.json`, {}, fetcher);
-  return verifyChatGPTIdentity(tokens.idToken, clientId, nonce, jwks, now);
+  return verifyChatGPTIdentity(
+    tokens.idToken,
+    clientId,
+    nonce,
+    { keys: Array.isArray(jwks.keys) ? jwks.keys : [] },
+    now,
+  );
 }
 
 export async function loginChatGPT(

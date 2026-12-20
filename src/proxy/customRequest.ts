@@ -702,7 +702,10 @@ export async function runCustomModelRequest(
             if (chatgpt && !isStream) {
               if (
                 kind === 'generation-test' &&
-                !bufferedParts.some((part: any) => !part.thought && typeof part.text === 'string' && part.text.trim())
+                !bufferedParts.some((value) => {
+                  const part = value as { thought?: boolean; text?: string };
+                  return !part.thought && typeof part.text === 'string' && part.text.trim();
+                })
               )
                 throw new UpstreamError('ChatGPT did not return generated text for the test.', 502, false, 0, false);
               res.writeHead(200, { 'Content-Type': 'application/json' });

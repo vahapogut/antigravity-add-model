@@ -30,7 +30,7 @@ export declare class ChatGPTError extends Error {
     constructor(message: string, status?: number, code?: string, requestId?: string);
 }
 /** Error text deliberately excludes server bodies, URLs, and credentials. */
-export declare function chatgptJSON(url: string, init?: RequestInit, fetcher?: Fetcher): Promise<Record<string, any>>;
+export declare function chatgptJSON(url: string, init?: RequestInit, fetcher?: Fetcher): Promise<Record<string, unknown>>;
 export declare function parseChatGPTTokens(body: Record<string, unknown>, now: number, previous?: ChatGPTTokens): ChatGPTTokens;
 /** Standard RS256 verification using Node's crypto library and the issuer's fixed JWKS endpoint. */
 export declare function verifyChatGPTIdentity(jwt: string, clientId: string, nonce: string | undefined, jwks: {

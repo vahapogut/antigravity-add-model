@@ -150,7 +150,8 @@ async function chatgptJSON(url, init = {}, fetcher = exports.fetchChatGPT) {
     if (!body || typeof body !== 'object' || Array.isArray(body))
         throw new ChatGPTError('ChatGPT returned an invalid response.', 502);
     if (!response.ok) {
-        const code = typeof body.error === 'string' ? body.error : body.error?.code;
+        const detail = body.error && typeof body.error === 'object' ? body.error : {};
+        const code = typeof body.error === 'string' ? body.error : typeof detail.code === 'string' ? detail.code : '';
         const terminal = [
             'invalid_grant',
             'invalid_refresh_token',
@@ -202,10 +203,15 @@ function verifyChatGPTIdentity(jwt, clientId, nonce, jwks, now = Date.now()) {
         const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
         if (header.alg !== 'RS256' || typeof header.kid !== 'string' || header.crit !== undefined)
             throw new Error();
-        const keys = (jwks.keys || []).filter((key) => key?.kid === header.kid &&
-            key.kty === 'RSA' &&
-            (!key.alg || key.alg === 'RS256') &&
-            (!key.use || key.use === 'sig'));
+        const keys = (jwks.keys || []).filter((value) => {
+            if (!value || typeof value !== 'object')
+                return false;
+            const key = value;
+            return (key.kid === header.kid &&
+                key.kty === 'RSA' &&
+                (!key.alg || key.alg === 'RS256') &&
+                (!key.use || key.use === 'sig'));
+        });
         if (keys.length !== 1)
             throw new Error();
         const publicKey = (0, node_crypto_1.createPublicKey)({ key: keys[0], format: 'jwk' });
@@ -237,7 +243,7 @@ function verifyChatGPTIdentity(jwt, clientId, nonce, jwks, now = Date.now()) {
 }
 async function validateChatGPTIdentity(tokens, clientId, nonce, fetcher, now) {
     const jwks = await chatgptJSON(`${exports.CHATGPT_ISSUER}/.well-known/jwks.json`, {}, fetcher);
-    return verifyChatGPTIdentity(tokens.idToken, clientId, nonce, jwks, now);
+    return verifyChatGPTIdentity(tokens.idToken, clientId, nonce, { keys: Array.isArray(jwks.keys) ? jwks.keys : [] }, now);
 }
 async function loginChatGPT(options, openBrowser, fetcher = exports.fetchChatGPT, now = Date.now) {
     const state = (0, node_crypto_1.randomBytes)(32).toString('base64url');

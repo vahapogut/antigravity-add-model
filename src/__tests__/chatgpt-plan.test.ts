@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ChatGPTPlan } from '../chatgptPlan';
 import { parseChatGPTTokens, CHATGPT_PLAN_SCOPE } from '../chatgptOAuth';
-import { now, clientId, accountId, codec, tokenBody, json, jwks } from './helpers/chatgpt-fixture';
+import { now, clientId, accountId, codec, tokenBody, json, jwks, idToken } from './helpers/chatgpt-fixture';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -26,6 +26,20 @@ function fixture(fetcher: typeof fetch, expired = true, scopes = [CHATGPT_PLAN_S
   return { directory, filename, service, raw: () => JSON.parse(fs.readFileSync(filename, 'utf8')) };
 }
 describe('ChatGPT plan account storage', () => {
+  it('keeps only listed account models in provider order', async () => {
+    const fetcher = vi.fn(async () =>
+      json({
+        models: [
+          { slug: 'gpt-fixture', display_name: 'Fixture', visibility: 'list' },
+          { slug: 'hidden', visibility: 'hidden' },
+          { slug: 'bad/slash', visibility: 'list' },
+          { slug: 'gpt-other', visibility: 'list', context_window: 131072 },
+        ],
+      }),
+    );
+    const f = fixture(fetcher as typeof fetch, false);
+    expect((await f.service.models(accountId)).map((model) => model.id)).toEqual(['gpt-fixture', 'gpt-other']);
+  });
   it('reuses the account catalog when adding models, explicitly refreshes, and never serves it after sign-out', async () => {
     const fetcher = vi.fn(async () => json({ models: [{ slug: 'gpt-fixture', visibility: 'list' }] }));
     const f = fixture(fetcher as typeof fetch, false);
@@ -42,6 +56,51 @@ describe('ChatGPT plan account storage', () => {
     await expect(f.service.models(accountId)).rejects.toThrow('Reconnect');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  it.each(['subject-one', 'different-account'])(
+    'reauthorizes the saved registration and rejects account switching: %s',
+    async (subject) => {
+      let nonce = '';
+      const fetcher = vi.fn(async (url: string) =>
+        url.endsWith('/oauth/token') ? json(tokenBody({ id_token: idToken({ nonce, sub: subject }) })) : json(jwks),
+      );
+      const f = fixture(fetcher as typeof fetch, false);
+      const before = f.raw();
+      const result = f.service.login({ accountId }, async (url) => {
+        const auth = new URL(url);
+        expect(auth.searchParams.get('client_id')).toBe(clientId);
+        expect(auth.searchParams.has('agent_name_hint')).toBe(false);
+        expect(auth.searchParams.get('ext_agent_host_id')).toBe(before.hostId);
+        expect(auth.searchParams.get('id_token_hint')).toBeTruthy();
+        nonce = auth.searchParams.get('nonce')!;
+        const callback = new URL(auth.searchParams.get('redirect_uri')!);
+        callback.searchParams.set('state', auth.searchParams.get('state')!);
+        callback.searchParams.set('code', 'fixture-code');
+        callback.searchParams.set('client_id', clientId);
+        await (await fetch(callback)).text();
+      });
+      if (subject === 'subject-one') {
+        expect(await result).toMatchObject({ accountId, success: true });
+        expect(f.raw().accounts).toHaveLength(1);
+        expect(f.raw().hostId).toBe(before.hostId);
+      } else {
+        await expect(result).rejects.toThrow('does not match');
+        expect(f.raw()).toEqual(before);
+      }
+    },
+  );
+  it('cancels a pending browser sign-in without replacing the saved account', async () => {
+    const fetcher = vi.fn();
+    const f = fixture(fetcher as typeof fetch, false);
+    const before = f.raw();
+    await expect(
+      f.service.login({ accountId }, async () => {
+        f.service.cancelLogin();
+      }),
+    ).rejects.toThrow('cancelled');
+    expect(f.raw()).toEqual(before);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('retains rotated credentials after transient identity validation failure, but never uses them before validation', async () => {
     const fetcher = vi
       .fn()
@@ -116,20 +175,7 @@ describe('ChatGPT plan account storage', () => {
     await expect(f.service.token('missing')).rejects.toThrow('Select a saved');
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it('keeps only listed account models in provider order', async () => {
-    const fetcher = vi.fn(async () =>
-      json({
-        models: [
-          { slug: 'gpt-fixture', display_name: 'Fixture', visibility: 'list' },
-          { slug: 'hidden', visibility: 'hidden' },
-          { slug: 'bad/slash', visibility: 'list' },
-          { slug: 'gpt-other', visibility: 'list', context_window: 131072 },
-        ],
-      }),
-    );
-    const f = fixture(fetcher as typeof fetch, false);
-    expect((await f.service.models(accountId)).map((model) => model.id)).toEqual(['gpt-fixture', 'gpt-other']);
-  });
+
   it('cancels local work on sign-out and clears tokens even when remote revocation cannot be confirmed', async () => {
     const fetcher = vi.fn(async () => {
       throw new Error('network unavailable');
