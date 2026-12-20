@@ -44,6 +44,19 @@ export declare function createModelManager(directory: string, codec: SecretCodec
     now: () => number;
 }>): {
     store: ModelStore;
+    chatgptAddModels: (input: {
+        accountId: string;
+        models: {
+            model: string;
+            contextWindow?: number;
+            nativeRoles?: ("orchestrator" | "executor")[];
+        }[];
+    }) => Promise<{
+        success: boolean;
+        count: number;
+        skipped: number;
+        message: string;
+    }>;
     saveModel: (model: ModelEntry) => {
         success: boolean;
     };
@@ -65,8 +78,10 @@ export declare function createModelManager(directory: string, codec: SecretCodec
         contextWindow?: number;
         nativeRoles?: ("orchestrator" | "executor")[];
     }): Promise<{
-        message: string;
         success: boolean;
+        count: number;
+        skipped: number;
+        message: string;
     }>;
     discoverModels: (input: ProbeParams) => Promise<{
         success: boolean;

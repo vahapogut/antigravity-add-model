@@ -15,6 +15,7 @@ export declare class ChatGPTPlan {
     private loginController?;
     private signOutListeners;
     private signingOut;
+    private catalogs;
     constructor(directory: string, codec: SecretCodec, fetcher?: Fetcher, now?: () => number);
     private read;
     /** One exclusive owner across UI/service processes; never steal an existing refresh lock. */
@@ -54,7 +55,7 @@ export declare class ChatGPTPlan {
         revoked: boolean;
         message: string;
     }>;
-    models(id: string, signal?: AbortSignal): Promise<ChatGPTModel[]>;
+    models(id: string, signal?: AbortSignal, refresh?: boolean): Promise<ChatGPTModel[]>;
 }
 export declare function configureChatGPTPlan(directory: string, codec: SecretCodec): ChatGPTPlan;
 export declare function getChatGPTPlan(): ChatGPTPlan;

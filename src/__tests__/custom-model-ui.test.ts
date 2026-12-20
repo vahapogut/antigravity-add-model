@@ -256,6 +256,47 @@ async function fixture(
 }
 
 describe('custom model settings in the preserved vendor preload', () => {
+  it('keeps multiple selections and context edits across filtering and failed requests, then adds them together', async () => {
+    const f = await fixture();
+    const id = '11111111-1111-4111-8111-111111111111';
+    f.handlers['storage:chatgpt-accounts'] = () => ({
+      success: true,
+      accounts: [{ id, label: 'Fixture', connected: true, planUsage: true }],
+    });
+    f.handlers['storage:chatgpt-models'] = () => ({
+      success: true,
+      models: [
+        { id: 'gpt-one', displayName: 'One', contextWindow: 131072 },
+        { id: 'gpt-two', displayName: 'Two' },
+      ],
+    });
+    let fail = true;
+    f.handlers['storage:chatgpt-add-models'] = () =>
+      fail ? { success: false, error: 'Temporary fixture failure' } : { success: true, count: 2 };
+    await f.click('ChatGPT plan');
+    await f.click('Load ChatGPT models');
+    await f.click('Select visible');
+    const context = f.input('agy-chatgpt-context-1');
+    context.value = '272000';
+    context.dispatchEvent(new f.dom.window.Event('input'));
+    const search = f.input('agy-chatgpt-search');
+    search.value = 'One';
+    search.dispatchEvent(new f.dom.window.Event('input'));
+    expect(f.document.querySelectorAll('.agy-chatgpt-model-row')).toHaveLength(1);
+    await f.click('Add selected models');
+    expect(f.document.body.textContent).toContain('Temporary fixture failure');
+    expect(f.document.body.textContent).toContain('2 selected');
+    fail = false;
+    await f.click('Add selected models');
+    expect(f.invoke).toHaveBeenCalledWith('storage:chatgpt-add-models', {
+      accountId: id,
+      models: [
+        { model: 'gpt-one', contextWindow: 131072, nativeRoles: [] },
+        { model: 'gpt-two', contextWindow: 272000, nativeRoles: [] },
+      ],
+    });
+    expect(f.document.body.textContent).toContain('0 selected');
+  });
   it('offers explicit ChatGPT plan consent, account-specific models and opt-in native roles without exposing credentials', async () => {
     const f = await fixture();
     let connected = false;
@@ -277,23 +318,28 @@ describe('custom model settings in the preserved vendor preload', () => {
       success: true,
       models: [{ id: 'gpt-fixture', displayName: '<img src=x>', contextWindow: 131072 }],
     });
-    f.handlers['storage:chatgpt-add-model'] = () => ({ success: true, message: 'Model added.' });
+    f.handlers['storage:chatgpt-add-models'] = () => ({ success: true, message: 'Models added.' });
     await f.click('ChatGPT plan');
     expect(f.document.querySelector<HTMLAnchorElement>('a.agy-link')?.href).toBe('https://chatgpt.com/settings/usage');
     await f.click('Continue with ChatGPT');
     expect(f.document.body.textContent).toContain('You’re using your ChatGPT plan');
     await f.click('Got it');
     await f.click('Load ChatGPT models');
-    expect(f.document.querySelector('#agy-chatgpt-model img')).toBeNull();
-    expect(f.document.getElementById('agy-chatgpt-model')?.textContent).toContain('<img src=x>');
+    expect(f.document.querySelector('#agy-chatgpt-models img')).toBeNull();
+    expect(f.document.getElementById('agy-chatgpt-models')?.textContent).toContain('<img src=x>');
+    await f.click('Select visible');
     expect(f.input('agy-chatgpt-planner').checked).toBe(false);
     f.input('agy-chatgpt-planner').checked = true;
-    await f.click('Add selected ChatGPT model');
-    expect(f.invoke).toHaveBeenCalledWith('storage:chatgpt-add-model', {
+    await f.click('Add selected models');
+    expect(f.invoke).toHaveBeenCalledWith('storage:chatgpt-add-models', {
       accountId: id,
-      model: 'gpt-fixture',
-      contextWindow: 131072,
-      nativeRoles: ['orchestrator'],
+      models: [
+        {
+          model: 'gpt-fixture',
+          contextWindow: 131072,
+          nativeRoles: ['orchestrator'],
+        },
+      ],
     });
     expect(f.document.body.textContent).not.toContain('fixture-refresh');
   });

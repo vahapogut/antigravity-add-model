@@ -1,5 +1,8 @@
 /** Official Sign in with ChatGPT flow for an OSS/local application. No Codex credential reuse. */
 import * as http from 'node:http';
+import * as https from 'node:https';
+import * as tls from 'node:tls';
+import { Readable } from 'node:stream';
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 
 export const CHATGPT_ISSUER = 'https://auth.openai.com';
@@ -9,6 +12,46 @@ export const CHATGPT_USAGE = 'https://chatgpt.com/settings/usage';
 export const CHATGPT_PLAN_SCOPE = 'chatgpt.tokens.use.direct';
 const SCOPES = `openid profile email offline_access resource.invoke ${CHATGPT_PLAN_SCOPE}`;
 export type Fetcher = typeof fetch;
+/** Trust the user's OS roots as well as Node's bundled roots; never disable chain/hostname verification. */
+export function chatgptTLSOptions(): Pick<https.RequestOptions, 'ca'> {
+  const roots = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('system') : [];
+  return roots.length ? { ca: [...tls.rootCertificates, ...roots] } : {};
+}
+
+/** Node fetch ignores OS trust on some Electron builds. Keep transport trust consistent with inference. */
+export const fetchChatGPT: Fetcher = async (input, init: RequestInit = {}) => {
+  const url = new URL(String(input));
+  if (url.protocol !== 'https:' || !['auth.openai.com', 'api.openai.com'].includes(url.hostname))
+    throw new Error('Unsupported ChatGPT endpoint');
+  init.signal?.throwIfAborted();
+  if (init.body != null && typeof init.body !== 'string' && !(init.body instanceof URLSearchParams))
+    throw new Error('Unsupported ChatGPT request body');
+  const body = init.body instanceof URLSearchParams ? init.body.toString() : (init.body as string | undefined);
+  return new Promise<Response>((resolve, reject) => {
+    const request = https.request(
+      url,
+      {
+        ...chatgptTLSOptions(),
+        method: init.method || 'GET',
+        headers: Object.fromEntries(new Headers(init.headers).entries()),
+        signal: init.signal || undefined,
+      },
+      (response) => {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(response.headers))
+          if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        resolve(
+          new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
+            status: response.statusCode || 502,
+            headers,
+          }),
+        );
+      },
+    );
+    request.on('error', reject);
+    request.end(body);
+  });
+};
 export interface ChatGPTTokens {
   earliestRefreshAt?: number;
   accessToken: string;
@@ -39,18 +82,23 @@ export class ChatGPTError extends Error {
 export async function chatgptJSON(
   url: string,
   init: RequestInit = {},
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher = fetchChatGPT,
 ): Promise<Record<string, any>> {
   const signal = AbortSignal.any([AbortSignal.timeout(15_000), ...(init.signal ? [init.signal] : [])]);
   let response: Response;
   try {
     response = await fetcher(url, { ...init, signal, redirect: 'error' });
-  } catch {
-    throw new ChatGPTError(
-      'ChatGPT connection failed or was cancelled. Retry later.',
-      503,
-      'chatgpt_connection_failed',
-    );
+  } catch (error) {
+    const code =
+      (error as { code?: string; cause?: { code?: string } })?.cause?.code || (error as { code?: string })?.code;
+    const message = init.signal?.aborted
+      ? 'ChatGPT request was cancelled.'
+      : ['SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED'].includes(code || '')
+        ? 'ChatGPT TLS certificate validation failed. Check the system trust store or HTTPS inspection certificate.'
+        : ['ENOTFOUND', 'EAI_AGAIN'].includes(code || '')
+          ? 'ChatGPT hostname could not be resolved. Check DNS and retry.'
+          : 'ChatGPT connection failed or timed out. Check the network and retry.';
+    throw new ChatGPTError(message, 503, 'chatgpt_connection_failed');
   }
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -204,7 +252,7 @@ export async function validateChatGPTIdentity(
 export async function loginChatGPT(
   options: { hostId: string; registration?: ChatGPTRegistration; enablePlan?: boolean; signal?: AbortSignal },
   openBrowser: (url: string) => Promise<unknown>,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher = fetchChatGPT,
   now: () => number = Date.now,
 ): Promise<ChatGPTRegistration> {
   const state = randomBytes(32).toString('base64url');

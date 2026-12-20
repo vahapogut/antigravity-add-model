@@ -26,6 +26,22 @@ function fixture(fetcher: typeof fetch, expired = true, scopes = [CHATGPT_PLAN_S
   return { directory, filename, service, raw: () => JSON.parse(fs.readFileSync(filename, 'utf8')) };
 }
 describe('ChatGPT plan account storage', () => {
+  it('reuses the account catalog when adding models, explicitly refreshes, and never serves it after sign-out', async () => {
+    const fetcher = vi.fn(async () => json({ models: [{ slug: 'gpt-fixture', visibility: 'list' }] }));
+    const f = fixture(fetcher as typeof fetch, false);
+    const listed = await f.service.models(accountId);
+    listed[0].id = 'modified-by-caller';
+    expect((await f.service.models(accountId))[0].id).toBe('gpt-fixture');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await f.service.models(accountId, undefined, true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    // Simulate a sign-out in another process: cached metadata cannot bypass stored credentials.
+    const file = f.raw();
+    delete file.accounts[0].encryptedTokens;
+    fs.writeFileSync(f.filename, JSON.stringify(file));
+    await expect(f.service.models(accountId)).rejects.toThrow('Reconnect');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it('retains rotated credentials after transient identity validation failure, but never uses them before validation', async () => {
     const fetcher = vi
       .fn()

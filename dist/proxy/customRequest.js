@@ -468,7 +468,12 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                     counts.upstreamAttempts += 1;
                     const upstreamStartedAt = Date.now();
                     const upstream = await new Promise((resolve, reject) => {
-                        request = (url.protocol === 'https:' ? https : http).request(url, { method: 'POST', headers, rejectUnauthorized: !model.allowUnauthorized }, resolve);
+                        request = (url.protocol === 'https:' ? https : http).request(url, {
+                            ...(chatgpt ? (0, chatgptOAuth_1.chatgptTLSOptions)() : {}),
+                            method: 'POST',
+                            headers,
+                            rejectUnauthorized: !model.allowUnauthorized,
+                        }, resolve);
                         request.once('error', reject);
                         request.setTimeout(model.idleTimeout ?? 30000, () => request?.destroy(new UpstreamError('Upstream idle timeout.', 504)));
                         totalTimer = setTimeout(() => request?.destroy(new UpstreamError('Upstream request timeout.', 504)), Math.min(model.timeout ?? 120000, remaining));

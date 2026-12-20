@@ -44,13 +44,14 @@ const promises_1 = require("node:timers/promises");
 const modelStore_1 = require("./modelStore");
 const chatgptOAuth_1 = require("./chatgptOAuth");
 class ChatGPTPlan {
-    constructor(directory, codec, fetcher = fetch, now = Date.now) {
+    constructor(directory, codec, fetcher = chatgptOAuth_1.fetchChatGPT, now = Date.now) {
         this.directory = directory;
         this.codec = codec;
         this.fetcher = fetcher;
         this.now = now;
         this.signOutListeners = new Map();
         this.signingOut = new Set();
+        this.catalogs = new Map();
         this.filename = path.join(directory, 'chatgpt_accounts.json');
     }
     read() {
@@ -226,6 +227,7 @@ class ChatGPTPlan {
                 else
                     file.accounts.push(account);
                 (0, modelStore_1.writeJsonAtomic)(this.filename, file);
+                this.catalogs.delete(account.id);
                 return {
                     success: true,
                     accountId: account.id,
@@ -315,6 +317,7 @@ class ChatGPTPlan {
         }, signal);
     }
     async disconnect(id) {
+        this.catalogs.delete(id);
         this.signingOut.add(id);
         for (const cancel of this.signOutListeners.get(id) || [])
             cancel();
@@ -375,12 +378,15 @@ class ChatGPTPlan {
             this.signingOut.delete(id);
         }
     }
-    async models(id, signal) {
+    async models(id, signal, refresh = false) {
         const token = await this.token(id, signal);
+        const cached = this.catalogs.get(id);
+        if (!refresh && cached && cached.expiresAt > this.now())
+            return structuredClone(cached.models);
         const body = await (0, chatgptOAuth_1.chatgptJSON)(`${chatgptOAuth_1.CHATGPT_RESOURCE}/models`, { signal, headers: { Authorization: `Bearer ${token}` } }, this.fetcher);
         if (!Array.isArray(body.models))
             throw new chatgptOAuth_1.ChatGPTError('ChatGPT returned an unrecognized model catalog.', 502);
-        return body.models
+        const models = body.models
             .filter((m) => m &&
             m.visibility === 'list' &&
             typeof m.slug === 'string' &&
@@ -392,6 +398,13 @@ class ChatGPTPlan {
             ...(Number.isSafeInteger(m.context_window) && m.context_window > 0 ? { contextWindow: m.context_window } : {}),
             supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
         }));
+        // Adding already-listed choices must not perform another network request per model.
+        if (!this.signingOut.has(id) && this.list().some((account) => account.id === id && account.connected)) {
+            this.catalogs.set(id, { expiresAt: this.now() + 5 * 60000, models });
+            while (this.catalogs.size > 20)
+                this.catalogs.delete(this.catalogs.keys().next().value);
+        }
+        return structuredClone(models);
     }
 }
 exports.ChatGPTPlan = ChatGPTPlan;

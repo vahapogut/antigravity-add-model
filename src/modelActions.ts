@@ -83,7 +83,11 @@ export function createModelActions(
       await manager.chatgptPlan.acknowledgeWelcome(id);
       return { success: true };
     },
-    'storage:chatgpt-models': async (id: string) => ({ success: true, models: await manager.chatgptPlan.models(id) }),
+    'storage:chatgpt-models': async (id: string) => ({
+      success: true,
+      models: await manager.chatgptPlan.models(id, undefined, true),
+    }),
+    'storage:chatgpt-add-models': manager.chatgptAddModels,
     'storage:chatgpt-add-model': manager.chatgptAddModel,
     'storage:discover-models': manager.discoverModels,
     'storage:discover-local': manager.discoverLocal,

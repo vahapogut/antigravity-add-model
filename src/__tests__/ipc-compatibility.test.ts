@@ -270,6 +270,7 @@ describe('standalone custom model addon', () => {
       'storage:chatgpt-disconnect',
       'storage:chatgpt-welcome',
       'storage:chatgpt-models',
+      'storage:chatgpt-add-models',
       'storage:chatgpt-add-model',
       'storage:discover-models',
       'storage:discover-local',

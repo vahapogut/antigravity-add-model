@@ -33,7 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ChatGPTError = exports.CHATGPT_PLAN_SCOPE = exports.CHATGPT_USAGE = exports.CHATGPT_RESPONSES = exports.CHATGPT_RESOURCE = exports.CHATGPT_ISSUER = void 0;
+exports.ChatGPTError = exports.fetchChatGPT = exports.CHATGPT_PLAN_SCOPE = exports.CHATGPT_USAGE = exports.CHATGPT_RESPONSES = exports.CHATGPT_RESOURCE = exports.CHATGPT_ISSUER = void 0;
+exports.chatgptTLSOptions = chatgptTLSOptions;
 exports.chatgptJSON = chatgptJSON;
 exports.parseChatGPTTokens = parseChatGPTTokens;
 exports.verifyChatGPTIdentity = verifyChatGPTIdentity;
@@ -41,6 +42,9 @@ exports.validateChatGPTIdentity = validateChatGPTIdentity;
 exports.loginChatGPT = loginChatGPT;
 /** Official Sign in with ChatGPT flow for an OSS/local application. No Codex credential reuse. */
 const http = __importStar(require("node:http"));
+const https = __importStar(require("node:https"));
+const tls = __importStar(require("node:tls"));
+const node_stream_1 = require("node:stream");
 const node_crypto_1 = require("node:crypto");
 exports.CHATGPT_ISSUER = 'https://auth.openai.com';
 exports.CHATGPT_RESOURCE = 'https://api.openai.com/v1';
@@ -48,6 +52,41 @@ exports.CHATGPT_RESPONSES = `${exports.CHATGPT_RESOURCE}/responses`;
 exports.CHATGPT_USAGE = 'https://chatgpt.com/settings/usage';
 exports.CHATGPT_PLAN_SCOPE = 'chatgpt.tokens.use.direct';
 const SCOPES = `openid profile email offline_access resource.invoke ${exports.CHATGPT_PLAN_SCOPE}`;
+/** Trust the user's OS roots as well as Node's bundled roots; never disable chain/hostname verification. */
+function chatgptTLSOptions() {
+    const roots = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('system') : [];
+    return roots.length ? { ca: [...tls.rootCertificates, ...roots] } : {};
+}
+/** Node fetch ignores OS trust on some Electron builds. Keep transport trust consistent with inference. */
+const fetchChatGPT = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.protocol !== 'https:' || !['auth.openai.com', 'api.openai.com'].includes(url.hostname))
+        throw new Error('Unsupported ChatGPT endpoint');
+    init.signal?.throwIfAborted();
+    if (init.body != null && typeof init.body !== 'string' && !(init.body instanceof URLSearchParams))
+        throw new Error('Unsupported ChatGPT request body');
+    const body = init.body instanceof URLSearchParams ? init.body.toString() : init.body;
+    return new Promise((resolve, reject) => {
+        const request = https.request(url, {
+            ...chatgptTLSOptions(),
+            method: init.method || 'GET',
+            headers: Object.fromEntries(new Headers(init.headers).entries()),
+            signal: init.signal || undefined,
+        }, (response) => {
+            const headers = new Headers();
+            for (const [name, value] of Object.entries(response.headers))
+                if (value !== undefined)
+                    headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+            resolve(new Response(node_stream_1.Readable.toWeb(response), {
+                status: response.statusCode || 502,
+                headers,
+            }));
+        });
+        request.on('error', reject);
+        request.end(body);
+    });
+};
+exports.fetchChatGPT = fetchChatGPT;
 class ChatGPTError extends Error {
     constructor(message, status = 401, code = 'chatgpt_sign_in_required', requestId) {
         super(message);
@@ -58,14 +97,22 @@ class ChatGPTError extends Error {
 }
 exports.ChatGPTError = ChatGPTError;
 /** Error text deliberately excludes server bodies, URLs, and credentials. */
-async function chatgptJSON(url, init = {}, fetcher = fetch) {
+async function chatgptJSON(url, init = {}, fetcher = exports.fetchChatGPT) {
     const signal = AbortSignal.any([AbortSignal.timeout(15000), ...(init.signal ? [init.signal] : [])]);
     let response;
     try {
         response = await fetcher(url, { ...init, signal, redirect: 'error' });
     }
-    catch {
-        throw new ChatGPTError('ChatGPT connection failed or was cancelled. Retry later.', 503, 'chatgpt_connection_failed');
+    catch (error) {
+        const code = error?.cause?.code || error?.code;
+        const message = init.signal?.aborted
+            ? 'ChatGPT request was cancelled.'
+            : ['SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED'].includes(code || '')
+                ? 'ChatGPT TLS certificate validation failed. Check the system trust store or HTTPS inspection certificate.'
+                : ['ENOTFOUND', 'EAI_AGAIN'].includes(code || '')
+                    ? 'ChatGPT hostname could not be resolved. Check DNS and retry.'
+                    : 'ChatGPT connection failed or timed out. Check the network and retry.';
+        throw new ChatGPTError(message, 503, 'chatgpt_connection_failed');
     }
     const reader = response.body?.getReader();
     const chunks = [];
@@ -192,7 +239,7 @@ async function validateChatGPTIdentity(tokens, clientId, nonce, fetcher, now) {
     const jwks = await chatgptJSON(`${exports.CHATGPT_ISSUER}/.well-known/jwks.json`, {}, fetcher);
     return verifyChatGPTIdentity(tokens.idToken, clientId, nonce, jwks, now);
 }
-async function loginChatGPT(options, openBrowser, fetcher = fetch, now = Date.now) {
+async function loginChatGPT(options, openBrowser, fetcher = exports.fetchChatGPT, now = Date.now) {
     const state = (0, node_crypto_1.randomBytes)(32).toString('base64url');
     const nonce = (0, node_crypto_1.randomBytes)(32).toString('base64url');
     const verifier = (0, node_crypto_1.randomBytes)(48).toString('base64url');

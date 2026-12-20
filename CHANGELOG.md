@@ -4,6 +4,8 @@ Release history preserved from the project README. Historical entries describe t
 
 ### Unreleased — ChatGPT plan models
 
+- Trust OS certificate roots alongside Node's bundled roots without disabling TLS validation. Add searchable model checklists with batch creation, per-model context limits, selection counts and saved-model indicators. Reuse the account's recent catalog when saving, so adding a selection does not repeat discovery requests.
+
 - Add an opt-in ChatGPT plan account manager using the official OSS Sign in with ChatGPT flow, account-specific model discovery, protected rotating credentials, and the public Responses transport. Saved models may opt into planner/executor roles. Usage-limit failures pause the account without silently switching to API-key billing. See [setup and preview limits](docs/chatgpt-plan.md).
 
 ## v2.2.0 — 2026-12-16

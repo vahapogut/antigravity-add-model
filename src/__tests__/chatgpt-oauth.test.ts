@@ -1,9 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import * as tls from 'node:tls';
+import { chatgptTLSOptions, fetchChatGPT } from '../chatgptOAuth';
 import { loginChatGPT, verifyChatGPTIdentity, parseChatGPTTokens, chatgptJSON, CHATGPT_ISSUER } from '../chatgptOAuth';
 import { now, clientId, idToken, jwks, tokenBody, json } from './helpers/chatgpt-fixture';
 
 describe('official ChatGPT OSS sign-in', () => {
+  it('uses OS and bundled trusted roots without disabling TLS verification, and limits its transport to official hosts', async () => {
+    const options = chatgptTLSOptions();
+    if (typeof tls.getCACertificates === 'function' && tls.getCACertificates('system').length)
+      expect(options.ca).toEqual([...tls.rootCertificates, ...tls.getCACertificates('system')]);
+    expect(options).not.toHaveProperty('rejectUnauthorized');
+    await expect(fetchChatGPT('https://untrusted.example/')).rejects.toThrow('Unsupported');
+  });
+  it('reports TLS failures separately from cancellation without exposing the network error body', async () => {
+    const broken = vi.fn(async () => {
+      throw Object.assign(new Error('private-network-detail'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' });
+    });
+    await expect(chatgptJSON('https://api.openai.com/v1/models', {}, broken as typeof fetch)).rejects.toMatchObject({
+      message: expect.stringContaining('TLS certificate validation failed'),
+    });
+    await expect(chatgptJSON('https://api.openai.com/v1/models', {}, broken as typeof fetch)).rejects.not.toThrow(
+      'private-network-detail',
+    );
+  });
   it.each([
     [{ iss: 'https://not-openai.example' }, {}],
     [{ aud: 'other-client' }, {}],

@@ -10,6 +10,7 @@ import {
   CHATGPT_RESOURCE,
   ChatGPTError,
   chatgptJSON,
+  fetchChatGPT,
   loginChatGPT,
   parseChatGPTTokens,
   validateChatGPTIdentity,
@@ -43,10 +44,11 @@ export class ChatGPTPlan {
   private loginController?: AbortController;
   private signOutListeners = new Map<string, Set<() => void>>();
   private signingOut = new Set<string>();
+  private catalogs = new Map<string, { expiresAt: number; models: ChatGPTModel[] }>();
   constructor(
     readonly directory: string,
     private codec: SecretCodec,
-    private fetcher: Fetcher = fetch,
+    private fetcher: Fetcher = fetchChatGPT,
     private now: () => number = Date.now,
   ) {
     this.filename = path.join(directory, 'chatgpt_accounts.json');
@@ -227,6 +229,7 @@ export class ChatGPTPlan {
         if (existing) file.accounts[file.accounts.indexOf(existing)] = account;
         else file.accounts.push(account);
         writeJsonAtomic(this.filename, file);
+        this.catalogs.delete(account.id);
         return {
           success: true,
           accountId: account.id,
@@ -320,6 +323,7 @@ export class ChatGPTPlan {
     }, signal);
   }
   async disconnect(id: string) {
+    this.catalogs.delete(id);
     this.signingOut.add(id);
     for (const cancel of this.signOutListeners.get(id) || []) cancel();
     try {
@@ -373,15 +377,17 @@ export class ChatGPTPlan {
       this.signingOut.delete(id);
     }
   }
-  async models(id: string, signal?: AbortSignal): Promise<ChatGPTModel[]> {
+  async models(id: string, signal?: AbortSignal, refresh = false): Promise<ChatGPTModel[]> {
     const token = await this.token(id, signal);
+    const cached = this.catalogs.get(id);
+    if (!refresh && cached && cached.expiresAt > this.now()) return structuredClone(cached.models);
     const body = await chatgptJSON(
       `${CHATGPT_RESOURCE}/models`,
       { signal, headers: { Authorization: `Bearer ${token}` } },
       this.fetcher,
     );
     if (!Array.isArray(body.models)) throw new ChatGPTError('ChatGPT returned an unrecognized model catalog.', 502);
-    return body.models
+    const models: ChatGPTModel[] = body.models
       .filter(
         (m) =>
           m &&
@@ -396,6 +402,12 @@ export class ChatGPTPlan {
         ...(Number.isSafeInteger(m.context_window) && m.context_window > 0 ? { contextWindow: m.context_window } : {}),
         supportsVision: Array.isArray(m.input_modalities) && m.input_modalities.includes('image'),
       }));
+    // Adding already-listed choices must not perform another network request per model.
+    if (!this.signingOut.has(id) && this.list().some((account) => account.id === id && account.connected)) {
+      this.catalogs.set(id, { expiresAt: this.now() + 5 * 60_000, models });
+      while (this.catalogs.size > 20) this.catalogs.delete(this.catalogs.keys().next().value!);
+    }
+    return structuredClone(models);
   }
 }
 

@@ -629,8 +629,48 @@ export function createModelManager(
     if (response.status !== 200) throw new Error(statusError(response.status));
     return { connection, models: parseModels(response.data) };
   }
+  type ChatGPTSelection = { model: string; contextWindow?: number; nativeRoles?: ('orchestrator' | 'executor')[] };
+  async function chatgptAddModels(input: { accountId: string; models: ChatGPTSelection[] }) {
+    if (!Array.isArray(input.models) || input.models.length < 1 || input.models.length > 100)
+      throw new Error('Select between 1 and 100 ChatGPT models.');
+    if (new Set(input.models.map((item) => item.model)).size !== input.models.length)
+      throw new Error('Each selected model must be unique.');
+    const catalog = await chatgptPlan.models(input.accountId);
+    const account = chatgptPlan.list().find((item) => item.id === input.accountId)!;
+    const existing = new Set(store.read().map((item) => item.name));
+    const entries = input.models
+      .map((choice): ModelEntry => {
+        const selected = catalog.find((model) => model.id === choice.model);
+        if (!selected) throw new Error('Select models available to this ChatGPT account. Reload its catalog.');
+        return {
+          name: `models/chatgpt-plan/${input.accountId}/${selected.id}`,
+          provider: 'chatgpt-plan',
+          apiUrl: CHATGPT_RESPONSES,
+          apiFormat: 'responses',
+          apiKey: 'none',
+          externalModelName: selected.id,
+          displayName: `ChatGPT plan: ${selected.displayName} · ${account.label} (${account.id.slice(0, 8)})`,
+          chatgptAccountId: input.accountId,
+          contextWindow: choice.contextWindow ?? selected.contextWindow ?? 32768,
+          maxOutputTokens: 4096,
+          supportsVision: selected.supportsVision,
+          enabled: true,
+          nativeRoles: choice.nativeRoles || [],
+        };
+      })
+      .filter((entry) => !existing.has(entry.name));
+    // Validate the entire batch before one atomic write; retries skip saved entries without overwriting edits.
+    if (entries.length) store.import(entries);
+    return {
+      success: true,
+      count: entries.length,
+      skipped: input.models.length - entries.length,
+      message: `Added ${entries.length} ChatGPT model(s). ${input.models.length - entries.length} already saved. Verify context limits before long conversations.`,
+    };
+  }
   return {
     store,
+    chatgptAddModels,
     saveModel,
     presets: () => PROVIDERS,
     chatgptPlan,
@@ -643,35 +683,7 @@ export function createModelManager(
       contextWindow?: number;
       nativeRoles?: ('orchestrator' | 'executor')[];
     }) {
-      const models = await chatgptPlan.models(input.accountId);
-      const selected = models.find((model) => model.id === input.model);
-      if (!selected) throw new Error('Select a model available to this ChatGPT account.');
-      const name = `models/chatgpt-plan/${input.accountId}/${selected.id}`;
-      if (store.read().some((model) => model.name === name))
-        throw new Error('This account/model is already saved. Edit the existing entry.');
-      const account = chatgptPlan.list().find((item) => item.id === input.accountId)!;
-      const result = saveModel({
-        name,
-        provider: 'chatgpt-plan',
-        apiUrl: CHATGPT_RESPONSES,
-        apiFormat: 'responses',
-        apiKey: 'none',
-        externalModelName: selected.id,
-        displayName: `ChatGPT plan: ${selected.displayName} · ${account.label} (${account.id.slice(0, 8)})`,
-        chatgptAccountId: input.accountId,
-        contextWindow: input.contextWindow ?? selected.contextWindow ?? 32768,
-        maxOutputTokens: 4096,
-        supportsVision: selected.supportsVision,
-        enabled: true,
-        nativeRoles: input.nativeRoles || [],
-      });
-      return {
-        ...result,
-        message:
-          !selected.contextWindow && (!input.contextWindow || input.contextWindow === 32768)
-            ? 'Model added with a conservative 32,768-token context limit. Review its limits before using long conversations.'
-            : 'Model added. Verify the saved context limit before long conversations.',
-      };
+      return chatgptAddModels({ accountId: input.accountId, models: [input] });
     },
     discoverModels,
     createEffortVariants(name: string) {

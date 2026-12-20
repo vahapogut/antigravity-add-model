@@ -3,7 +3,7 @@ import * as https from 'https';
 import { createHash, randomUUID } from 'crypto';
 import { StringDecoder } from 'string_decoder';
 import { getChatGPTPlan } from '../chatgptPlan';
-import { ChatGPTError } from '../chatgptOAuth';
+import { ChatGPTError, chatgptTLSOptions } from '../chatgptOAuth';
 import {
   assertChatGPTPlanModel,
   chatgptPlanPayload,
@@ -493,7 +493,12 @@ export async function runCustomModelRequest(
           const upstream = await new Promise<http.IncomingMessage>((resolve, reject) => {
             request = (url.protocol === 'https:' ? https : http).request(
               url,
-              { method: 'POST', headers, rejectUnauthorized: !model.allowUnauthorized },
+              {
+                ...(chatgpt ? chatgptTLSOptions() : {}),
+                method: 'POST',
+                headers,
+                rejectUnauthorized: !model.allowUnauthorized,
+              },
               resolve,
             );
             request.once('error', reject);
