@@ -164,6 +164,7 @@ describe('ChatGPT plan production transport against isolated HTTP fixtures', () 
       expect(network.requests).toHaveLength(1);
       expect(network.requests[0].url).toBe(CHATGPT_RESPONSES);
       expect(network.requests[0].headers.Authorization).toBe('Bearer fixture-access');
+      expect(network.requests[0].headers.Accept).toBe('text/event-stream');
       if (!isStream) expect(JSON.parse(sink.text()).response.candidates[0].content.parts).toEqual([{ text: 'OK' }]);
     },
   );

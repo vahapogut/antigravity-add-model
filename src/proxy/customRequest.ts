@@ -447,6 +447,7 @@ export async function runCustomModelRequest(
               assertChatGPTPlanModel(model);
               accountSubscriptions.push(getChatGPTPlan().onSignOut(model.chatgptAccountId!, () => controller.abort()));
               headers.Authorization = `Bearer ${await getChatGPTPlan().token(model.chatgptAccountId!, signal)}`;
+              headers.Accept = 'text/event-stream';
             }
             if (accountLease) {
               url = new URL(googleAccountEndpoint(accountLease.account, model.apiUrl));
@@ -557,14 +558,26 @@ export async function runCustomModelRequest(
             );
           }
 
-          if (chatgpt && !String(upstream.headers['content-type']).includes('text/event-stream'))
+          if (chatgpt && !String(upstream.headers['content-type']).toLowerCase().includes('text/event-stream')) {
+            const contentType = String(upstream.headers['content-type']).split(';')[0].trim().toLowerCase();
+            const category = ['application/json', 'text/html', 'text/plain'].includes(contentType)
+              ? contentType
+              : 'an unsupported content type';
+            const body = await boundedErrorBody(upstream);
+            try {
+              const parsed = JSON.parse(body);
+              if (parsed?.error?.code) throw chatgptPlanFailure(502, parsed, upstream.headers['x-request-id']);
+            } catch (error) {
+              if (error instanceof ChatGPTError) throw error;
+            }
             throw new UpstreamError(
-              'ChatGPT plan response did not use its required event stream.',
+              `ChatGPT plan response used ${category} instead of its required event stream.`,
               502,
               false,
               0,
               false,
             );
+          }
           if ((isStream || chatgpt) && String(upstream.headers['content-type']).includes('text/event-stream')) {
             const decoder = new StringDecoder('utf8');
             let buffer = '';
