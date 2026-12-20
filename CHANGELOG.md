@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Subagent types on custom models
+
+- `subagentTypeMap` in `addon_settings.json` picks the model for a kind of subagent by its `TypeName`, such as `browser`. Antigravity tells the parent to start browser subagents on `flash`, so under a custom parent they ran on Gemini and could fail with a Google quota error. `"browser": "inherit"` keeps them on the custom parent's model; a saved name or `@` alias sends them to that model under any parent. A parent that names a custom model keeps its choice, types without an entry behave as before, and a missing or disabled target is an error (#126). See [subagent types](docs/configuration.md#route-subagent-types-to-a-model).
+
 ## v2.2.0 — 2026-12-16
 
 The first tagged release since v2.0.3. It collects every change that was listed as Unreleased after v2.1.1, newest first. Install and upgrade as before (`git pull`, `npm ci --ignore-scripts`, `npm run build`, then the installer); see [compatibility and recovery](docs/compatibility.md).

@@ -544,11 +544,17 @@ class SubagentRoutingBridge {
             if (rawModel !== undefined && typeof rawModel !== 'string')
                 throw new SubagentRoutingError('A subagent Model must be a built-in tier or an exact configured model name.', 400);
             const selector = typeof rawModel === 'string' ? rawModel.trim() : '';
-            const inherited = (!selector || selector === 'inherit') && context.modelName;
+            const builtinSelection = !selector || TIERS.has(selector);
+            // A subagent type can name its own target (#126): Antigravity tells the parent to pick
+            // `flash` for browser subagents, which would leave a custom parent's child on Gemini.
+            const rawType = entry.TypeName ?? entry.typeName;
+            const typeTarget = builtinSelection && typeof rawType === 'string' ? context.typeMap?.[rawType.trim().toLowerCase()] : undefined;
+            const typeModel = typeTarget && typeTarget !== 'inherit' ? typeTarget : undefined;
+            const inherited = !typeModel && (typeTarget === 'inherit' || !selector || selector === 'inherit') && context.modelName;
             // A built-in parent's native tier can be mapped to a custom model (#113). The
             // mapped child takes the same marker path as an explicit custom selection.
-            const mapped = !context.modelName && (!selector || TIERS.has(selector)) ? context.tierMap?.[selector || 'inherit'] : undefined;
-            if (!inherited && !mapped && (!selector || TIERS.has(selector)))
+            const mapped = typeModel ?? (!context.modelName && builtinSelection ? context.tierMap?.[selector || 'inherit'] : undefined);
+            if (!inherited && !mapped && builtinSelection)
                 return {};
             const rawPrompt = entry.Prompt ?? entry.prompt;
             if (typeof rawPrompt !== 'string')

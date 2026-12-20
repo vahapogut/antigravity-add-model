@@ -12,6 +12,11 @@ export interface AddonSettings {
     hiddenNativeModels: string[];
     /** Saved custom model names for native subagent tiers, used only under built-in parents. */
     subagentTierMap: Partial<Record<SubagentTier, string>>;
+    /**
+     * Targets for subagent types (the `TypeName` of `invoke_subagent`, such as `browser`), keyed in
+     * lower case. A value is `inherit` (the parent's custom model) or a saved name or `@` alias.
+     */
+    subagentTypeMap: Record<string, string>;
     /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
     modelAliases: Record<string, string>;
     /** Saved name or `@` alias that takes native generation requests after a Google quota error. */

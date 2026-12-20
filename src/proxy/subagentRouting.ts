@@ -27,6 +27,12 @@ export interface SubagentRoutingContext {
    * Applies only while the parent runs on a built-in model; custom parents keep inherit.
    */
   tierMap?: Readonly<Partial<Record<string, string>>>;
+  /**
+   * Targets by lower-case subagent type (`TypeName`), such as `browser` (#126). `inherit` sends the
+   * child to a custom parent's model and changes nothing under a built-in parent; a saved name or
+   * `@` alias applies under any parent. An explicit custom-model selection still wins.
+   */
+  typeMap?: Readonly<Record<string, string>>;
 }
 
 interface SpawnIntent {
@@ -592,12 +598,20 @@ export class SubagentRoutingBridge {
           400,
         );
       const selector = typeof rawModel === 'string' ? rawModel.trim() : '';
-      const inherited = (!selector || selector === 'inherit') && context.modelName;
+      const builtinSelection = !selector || TIERS.has(selector);
+      // A subagent type can name its own target (#126): Antigravity tells the parent to pick
+      // `flash` for browser subagents, which would leave a custom parent's child on Gemini.
+      const rawType = entry.TypeName ?? entry.typeName;
+      const typeTarget =
+        builtinSelection && typeof rawType === 'string' ? context.typeMap?.[rawType.trim().toLowerCase()] : undefined;
+      const typeModel = typeTarget && typeTarget !== 'inherit' ? typeTarget : undefined;
+      const inherited =
+        !typeModel && (typeTarget === 'inherit' || !selector || selector === 'inherit') && context.modelName;
       // A built-in parent's native tier can be mapped to a custom model (#113). The
       // mapped child takes the same marker path as an explicit custom selection.
       const mapped =
-        !context.modelName && (!selector || TIERS.has(selector)) ? context.tierMap?.[selector || 'inherit'] : undefined;
-      if (!inherited && !mapped && (!selector || TIERS.has(selector))) return {};
+        typeModel ?? (!context.modelName && builtinSelection ? context.tierMap?.[selector || 'inherit'] : undefined);
+      if (!inherited && !mapped && builtinSelection) return {};
       const rawPrompt = entry.Prompt ?? entry.prompt;
       if (typeof rawPrompt !== 'string')
         throw new SubagentRoutingError('Custom-model subagents require a text Prompt for safe routing.', 400);

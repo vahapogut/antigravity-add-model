@@ -213,6 +213,8 @@ export async function runCustomModelRequest(
   routing: {
     /** `@` aliases from addon settings for subagent selections. */
     modelAliases?: Readonly<Record<string, string>>;
+    /** Subagent type targets from addon settings, such as `browser` (#126). */
+    subagentTypeMap?: Readonly<Record<string, string>>;
     /** Native model whose quota error sent this request here (native overflow, #113). */
     overflowFrom?: string;
     /** The model the request asked for, such as a native picker ID (Diagnostics, #114). */
@@ -224,6 +226,8 @@ export async function runCustomModelRequest(
   let prepared: ReturnType<typeof subagentRouting.prepareRequest>;
   try {
     prepared = subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
+    if (routing.subagentTypeMap && Object.keys(routing.subagentTypeMap).length)
+      prepared.context.typeMap = routing.subagentTypeMap;
     originalBody = prepared.body;
     if (prepared.modelName) primary = resolveConfiguredSubagentModel(allModels, prepared.modelName)!;
   } catch (error) {

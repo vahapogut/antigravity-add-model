@@ -24,6 +24,8 @@ export declare function buildFallbackChain(primary: CustomModel, allModels: Cust
 export declare function runCustomModelRequest(res: http.ServerResponse, primary: CustomModel, originalBody: GeminiBody, isStream: boolean, allModels: CustomModel[], cloudEnvelope?: boolean, kind?: 'request' | 'generation-test', routing?: {
     /** `@` aliases from addon settings for subagent selections. */
     modelAliases?: Readonly<Record<string, string>>;
+    /** Subagent type targets from addon settings, such as `browser` (#126). */
+    subagentTypeMap?: Readonly<Record<string, string>>;
     /** Native model whose quota error sent this request here (native overflow, #113). */
     overflowFrom?: string;
     /** The model the request asked for, such as a native picker ID (Diagnostics, #114). */

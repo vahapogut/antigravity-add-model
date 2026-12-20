@@ -481,6 +481,28 @@ describe('subagent bridge through native-shaped HTTP requests', () => {
     },
   );
 
+  it.each([
+    ['inherit', 'parent'],
+    ['models/child', 'child'],
+  ])("routes a custom parent's flash browser child with subagentTypeMap %s (#126)", async (target, expected) => {
+    const upstream = await providerFixture((input) =>
+      input.wire.includes('Open the page')
+        ? undefined
+        : [{ Model: 'flash', Prompt: 'Open the page', TypeName: 'browser' }],
+    );
+    const parent = model(upstream.url, 'openai', 'parent');
+    const child = model(upstream.url, 'openai', 'child');
+    const proxy = await fixture([parent, child], upstream.url, { subagentTypeMap: { browser: target } });
+    const [call] = await toolCalls(await request(proxy, parent.name, 'Start parent', false, 'browser-parent'), false);
+    const [invocation] = call.args.Subagents;
+    expect(invocation).toMatchObject({ Model: 'inherit', TypeName: 'browser' });
+    expect(invocation.Prompt).toContain('[antigravity-subagent-route:');
+    const response = await request(proxy, parent.name, invocation.Prompt, false, 'browser-child');
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('CHILD OK');
+    expect(upstream.requests.map(({ model: selected }) => selected)).toEqual(['parent', expected]);
+  });
+
   it('keeps concurrent ID-less Google parents and two siblings independent', async () => {
     const upstream = await providerFixture((input) =>
       input.model === 'parent'
@@ -985,6 +1007,29 @@ describe('built-in parent to custom subagent through native Google HTTP forwardi
     const result = await nativeRequest(proxy, 'cloud-code', false, 'tier-child', call.args.Subagents[0].Prompt);
     expect(result.status).toBe(200);
     expect(await result.text()).toContain('CHILD OK');
+    expect(upstream.requests).toHaveLength(1);
+    expect(upstream.requests[0].model).toBe('child');
+  });
+
+  it('routes a native browser child to the model named in subagentTypeMap (#126)', async () => {
+    const builtin = await nativeFixture({
+      transport: 'cloud-code',
+      stream: false,
+      invocations: [{ Model: 'flash', Prompt: 'Browser task', TypeName: 'browser' }],
+    });
+    const upstream = await providerFixture(() => undefined);
+    const proxy = await fixture([model(upstream.url, 'openai', 'child')], builtin.url, {
+      subagentTypeMap: { browser: 'models/child' },
+    });
+    const response = await nativeRequest(proxy, 'cloud-code', false, 'type-parent');
+    expect(response.status).toBe(200);
+    const payload = JSON.parse(await response.text()) as Payload;
+    const [call] = ((payload.response || payload).candidates || [])
+      .flatMap((candidate) => candidate.content?.parts || [])
+      .flatMap((part) => (part.functionCall ? [part.functionCall] : []));
+    expect(call?.args.Subagents[0]).toMatchObject({ Model: 'inherit', TypeName: 'browser' });
+    const result = await nativeRequest(proxy, 'cloud-code', false, 'type-child', call.args.Subagents[0].Prompt);
+    expect(result.status).toBe(200);
     expect(upstream.requests).toHaveLength(1);
     expect(upstream.requests[0].model).toBe('child');
   });

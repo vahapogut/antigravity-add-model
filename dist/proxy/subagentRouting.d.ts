@@ -17,6 +17,12 @@ export interface SubagentRoutingContext {
      * Applies only while the parent runs on a built-in model; custom parents keep inherit.
      */
     tierMap?: Readonly<Partial<Record<string, string>>>;
+    /**
+     * Targets by lower-case subagent type (`TypeName`), such as `browser` (#126). `inherit` sends the
+     * child to a custom parent's model and changes nothing under a built-in parent; a saved name or
+     * `@` alias applies under any parent. An explicit custom-model selection still wins.
+     */
+    typeMap?: Readonly<Record<string, string>>;
 }
 /**
  * Bridge the IDE's fixed subagent tiers at the common Gemini boundary. Provider
