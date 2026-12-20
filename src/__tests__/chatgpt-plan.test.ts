@@ -40,6 +40,7 @@ describe('ChatGPT plan account storage', () => {
     const f = fixture(fetcher as typeof fetch, false);
     expect((await f.service.models(accountId)).map((model) => model.id)).toEqual(['gpt-fixture', 'gpt-other']);
   });
+
   it('reuses the account catalog when adding models, explicitly refreshes, and never serves it after sign-out', async () => {
     const fetcher = vi.fn(async () => json({ models: [{ slug: 'gpt-fixture', visibility: 'list' }] }));
     const f = fixture(fetcher as typeof fetch, false);
@@ -56,6 +57,111 @@ describe('ChatGPT plan account storage', () => {
     await expect(f.service.models(accountId)).rejects.toThrow('Reconnect');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('never returns unverified pending access while token renewal is not available yet', async () => {
+    const fetcher = vi.fn(async () => json(jwks));
+    const f = fixture(fetcher as typeof fetch, false);
+    const file = f.raw();
+    const tokens = parseChatGPTTokens(tokenBody({ id_token: idToken({ exp: now / 1000 + 60 }) }), now);
+    tokens.earliestRefreshAt = now + 300_000;
+    file.accounts[0].encryptedTokens = codec.encryptString(JSON.stringify(tokens));
+    file.accounts[0].identityPending = true;
+    file.accounts[0].planUsage = false;
+    fs.writeFileSync(f.filename, JSON.stringify(file));
+    const service = new ChatGPTPlan(f.directory, codec, fetcher as typeof fetch, () => now + 120_000);
+    await expect(service.token(accountId)).rejects.toThrow('renewal is not available yet');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.raw().accounts[0].identityPending).toBe(true);
+  });
+
+  it.each(['subject-one', 'different-account'])(
+    'can reconnect unreadable stored credentials without an ID-token hint, still binding the saved subject: %s',
+    async (subject) => {
+      let nonce = '';
+      const fetcher = vi.fn(async (url: string) =>
+        url.endsWith('/oauth/token') ? json(tokenBody({ id_token: idToken({ nonce, sub: subject }) })) : json(jwks),
+      );
+      const f = fixture(fetcher as typeof fetch, false);
+      const before = f.raw();
+      const brokenCodec = {
+        ...codec,
+        decryptString: () => {
+          throw new Error('fixture credential key unavailable');
+        },
+      };
+      const service = new ChatGPTPlan(f.directory, brokenCodec, fetcher as typeof fetch, () => now);
+      const login = service.login({ accountId }, async (url) => {
+        const auth = new URL(url);
+        expect(auth.searchParams.get('client_id')).toBe(clientId);
+        expect(auth.searchParams.has('id_token_hint')).toBe(false);
+        nonce = auth.searchParams.get('nonce')!;
+        const callback = new URL(auth.searchParams.get('redirect_uri')!);
+        callback.searchParams.set('state', auth.searchParams.get('state')!);
+        callback.searchParams.set('code', 'fixture-reconnect');
+        callback.searchParams.set('client_id', clientId);
+        await (await fetch(callback)).text();
+      });
+      if (subject === 'subject-one') {
+        await expect(login).resolves.toMatchObject({ success: true, accountId });
+        expect(f.raw().accounts[0].clientId).toBe(clientId);
+        expect(f.raw().accounts[0].encryptedTokens).not.toBe(before.accounts[0].encryptedTokens);
+        expect(await f.service.token(accountId)).toBe('fixture-access');
+      } else {
+        await expect(login).rejects.toThrow('does not match');
+        expect(f.raw()).toEqual(before);
+      }
+    },
+  );
+  it.each(['valid', 'missing', 'different-subject'])(
+    'renews expired pending identity after a JWKS outage and requires replacement validation: %s',
+    async (replacement) => {
+      let clock = now;
+      const nextIdentity =
+        replacement === 'missing'
+          ? undefined
+          : idToken({
+              iat: (now + 120_000) / 1000,
+              exp: (now + 120_000) / 1000 + 3600,
+              sub: replacement === 'different-subject' ? 'other-subject' : 'subject-one',
+            });
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(
+          json(
+            tokenBody({
+              access_token: 'pending-access',
+              refresh_token: 'pending-refresh',
+              id_token: idToken({ exp: now / 1000 + 60 }),
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(json({ error: 'temporary' }, 503))
+        .mockResolvedValueOnce(json(jwks))
+        .mockResolvedValueOnce(
+          json(tokenBody({ access_token: 'fresh-access', refresh_token: 'fresh-refresh', id_token: nextIdentity })),
+        )
+        .mockResolvedValueOnce(json(jwks));
+      const f = fixture(fetcher as typeof fetch);
+      const service = new ChatGPTPlan(f.directory, codec, fetcher as typeof fetch, () => clock);
+      await expect(service.token(accountId)).rejects.toMatchObject({ status: 503 });
+      expect(f.raw().accounts[0].identityPending).toBe(true);
+      clock += 120_000; // Access token remains unexpired; the pending identity token has expired.
+      if (replacement === 'valid') {
+        await expect(service.token(accountId)).resolves.toBe('fresh-access');
+        expect(f.raw().accounts[0].identityPending).toBe(false);
+      } else if (replacement === 'missing') {
+        await expect(service.token(accountId)).rejects.toMatchObject({ status: 401 });
+        expect(f.raw().accounts[0].identityPending).toBe(true);
+        expect(f.raw().accounts[0].planUsage).toBe(false);
+        expect(codec.decryptString(f.raw().accounts[0].encryptedTokens)).toContain('fresh-refresh');
+      } else {
+        await expect(service.token(accountId)).rejects.toThrow('identity changed');
+        expect(f.raw().accounts[0].encryptedTokens).toBeUndefined();
+      }
+      expect(fetcher).toHaveBeenCalledTimes(5);
+    },
+  );
+
   it.each(['subject-one', 'different-account'])(
     'reauthorizes the saved registration and rejects account switching: %s',
     async (subject) => {
