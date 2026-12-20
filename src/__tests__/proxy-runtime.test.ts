@@ -1664,6 +1664,9 @@ describe('provider and configuration contracts', () => {
         validateCustomModel(
           model((preset.defaultUrl || 'http://localhost:8000').replace('ACCOUNT_ID', 'a'.repeat(32)), {
             provider: preset.id,
+            ...(preset.id === 'chatgpt-plan'
+              ? { apiKey: 'none', chatgptAccountId: '11111111-1111-4111-8111-111111111111' }
+              : {}),
             apiFormat: preset.apiFormat,
           }),
         ).valid,

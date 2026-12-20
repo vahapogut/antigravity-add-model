@@ -47,6 +47,8 @@ const googleOAuth_1 = require("./googleOAuth");
 const googleOnboarding_1 = require("./googleOnboarding");
 const generationProbe_1 = require("./generationProbe");
 const schemaValidator_1 = require("./schemaValidator");
+const chatgptPlan_1 = require("./chatgptPlan");
+const chatgptOAuth_1 = require("./chatgptOAuth");
 const googleAccounts_1 = require("./googleAccounts");
 function checkedUrl(value) {
     const url = new URL(value);
@@ -240,6 +242,7 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
         ...overrides,
     };
     const pending = new Map();
+    const chatgptPlan = (0, chatgptPlan_1.configureChatGPTPlan)(directory, codec);
     let loginController;
     function pendingAccount(id) {
         for (const [key, value] of pending)
@@ -302,7 +305,8 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
                 continue;
             const secretChanged = ['accessToken', 'refreshToken', 'clientSecret'].some((field) => (current?.encryptedGoogleAccounts ? (0, modelStore_1.decodeSecret)(account[field], codec) : account[field] || '') !==
                 (previous?.encryptedGoogleAccounts ? (0, modelStore_1.decodeSecret)(old[field], codec) : old[field] || ''));
-            if (secretChanged || ['clientId', 'project', 'authMode', 'cloudCodeEndpoint'].some((field) => old[field] !== account[field]))
+            if (secretChanged ||
+                ['clientId', 'project', 'authMode', 'cloudCodeEndpoint'].some((field) => old[field] !== account[field]))
                 (0, googleAccounts_1.resetGoogleAccountState)(account.id);
         }
         return { success: true };
@@ -419,6 +423,9 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
         return model;
     }
     async function discoverModels(input) {
+        if (input.provider === 'chatgpt-plan') {
+            return { success: true, models: await chatgptPlan.models(input.chatgptAccountId || ''), status: 200 };
+        }
         if (input.provider === 'google-cloudcode') {
             const saved = input.name ? store.read().find((model) => model.name === input.name) : undefined;
             const accounts = input.googleAccounts || saved?.googleAccounts;
@@ -555,10 +562,58 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
             throw new Error(statusError(response.status));
         return { connection, models: parseModels(response.data) };
     }
+    async function chatgptAddModels(input) {
+        if (!Array.isArray(input.models) || input.models.length < 1 || input.models.length > 100)
+            throw new Error('Select between 1 and 100 ChatGPT models.');
+        if (new Set(input.models.map((item) => item.model)).size !== input.models.length)
+            throw new Error('Each selected model must be unique.');
+        const catalog = await chatgptPlan.models(input.accountId);
+        const account = chatgptPlan.list().find((item) => item.id === input.accountId);
+        const existing = new Set(store.read().map((item) => item.name));
+        const entries = input.models
+            .map((choice) => {
+            const selected = catalog.find((model) => model.id === choice.model);
+            if (!selected)
+                throw new Error('Select models available to this ChatGPT account. Reload its catalog.');
+            return {
+                name: `models/chatgpt-plan/${input.accountId}/${selected.id}`,
+                provider: 'chatgpt-plan',
+                apiUrl: chatgptOAuth_1.CHATGPT_RESPONSES,
+                apiFormat: 'responses',
+                apiKey: 'none',
+                externalModelName: selected.id,
+                displayName: `ChatGPT plan: ${selected.displayName} · ${account.label} (${account.id.slice(0, 8)})`,
+                chatgptAccountId: input.accountId,
+                contextWindow: choice.contextWindow ?? selected.contextWindow ?? 32768,
+                maxOutputTokens: 4096,
+                supportsVision: selected.supportsVision,
+                enabled: true,
+                nativeRoles: choice.nativeRoles || [],
+            };
+        })
+            .filter((entry) => !existing.has(entry.name));
+        // Validate the entire batch before one atomic write; retries skip saved entries without overwriting edits.
+        if (entries.length)
+            store.import(entries);
+        return {
+            success: true,
+            count: entries.length,
+            skipped: input.models.length - entries.length,
+            message: `Added ${entries.length} ChatGPT model(s). ${input.models.length - entries.length} already saved. Verify context limits before long conversations.`,
+        };
+    }
     return {
         store,
+        chatgptAddModels,
         saveModel,
         presets: () => providers_1.PROVIDERS,
+        chatgptPlan,
+        async chatgptLogin(options) {
+            return chatgptPlan.login(options || {}, openExternal);
+        },
+        async chatgptAddModel(input) {
+            return chatgptAddModels({ accountId: input.accountId, models: [input] });
+        },
         discoverModels,
         createEffortVariants(name) {
             const source = store.list().find((model) => model.name === name);
@@ -641,7 +696,8 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
                 const accounts = Array.isArray(model.googleAccounts) ? model.googleAccounts : [];
                 const index = accounts.findIndex((existing) => input.replaceAccountId
                     ? existing.id === input.replaceAccountId
-                    : existing.id === account.id || (!!account.email && existing.email?.toLowerCase() === account.email.toLowerCase()));
+                    : existing.id === account.id ||
+                        (!!account.email && existing.email?.toLowerCase() === account.email.toLowerCase()));
                 if (input.replaceAccountId && index < 0)
                     continue;
                 if (index >= 0) {
@@ -650,7 +706,14 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
                         throw new Error('The signed-in email does not match this account. Add it as a separate account instead.');
                     // The renderer receives masked secrets. Resolve the fresh credentials
                     // using the pending login ID before preserving the saved account ID.
-                    accounts[index] = { ...account, refreshToken: account.refreshToken || '', clientSecret: account.clientSecret || '', id: previous.id, label: previous.label || account.label, enabled: previous.enabled };
+                    accounts[index] = {
+                        ...account,
+                        refreshToken: account.refreshToken || '',
+                        clientSecret: account.clientSecret || '',
+                        id: previous.id,
+                        label: previous.label || account.label,
+                        enabled: previous.enabled,
+                    };
                     resetIds.push(previous.id);
                 }
                 else
@@ -660,7 +723,8 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
             return updateGoogleModels(changed, resetIds);
         },
         googleSelectAccount(input) {
-            const changed = googleModels().filter((model) => model.name === input.modelName && Array.isArray(model.googleAccounts) &&
+            const changed = googleModels().filter((model) => model.name === input.modelName &&
+                Array.isArray(model.googleAccounts) &&
                 (input.accountId === undefined ||
                     model.googleAccounts.some((account) => account.id === input.accountId && account.enabled !== false)));
             for (const model of changed) {
@@ -678,17 +742,23 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
             for (const model of googleModels()) {
                 if (model.name !== input.modelName)
                     continue;
-                if (!Array.isArray(model.googleAccounts) || !model.googleAccounts.some((account) => account.id === input.accountId))
+                if (!Array.isArray(model.googleAccounts) ||
+                    !model.googleAccounts.some((account) => account.id === input.accountId))
                     continue;
                 const accounts = model.googleAccounts.filter((account) => account.id !== input.accountId);
                 const pool = { ...(model.googlePool || {}) };
                 if (pool.preferredAccountId === input.accountId)
                     delete pool.preferredAccountId;
-                changed.push({ ...model, googleAccounts: accounts, googlePool: pool,
-                    ...(!accounts.some((account) => account.enabled !== false) ? { enabled: false } : {}) });
+                changed.push({
+                    ...model,
+                    googleAccounts: accounts,
+                    googlePool: pool,
+                    ...(!accounts.some((account) => account.enabled !== false) ? { enabled: false } : {}),
+                });
             }
             const result = updateGoogleModels(changed, []);
-            if (!googleModels().some((model) => Array.isArray(model.googleAccounts) && model.googleAccounts.some((account) => account.id === input.accountId))) {
+            if (!googleModels().some((model) => Array.isArray(model.googleAccounts) &&
+                model.googleAccounts.some((account) => account.id === input.accountId))) {
                 (0, googleAccounts_1.resetGoogleAccountState)(input.accountId);
                 pending.delete(input.accountId);
             }
