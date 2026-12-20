@@ -14,6 +14,11 @@ export interface AddonSettings {
   hiddenNativeModels: string[];
   /** Saved custom model names for native subagent tiers, used only under built-in parents. */
   subagentTierMap: Partial<Record<SubagentTier, string>>;
+  /**
+   * Targets for subagent types (the `TypeName` of `invoke_subagent`, such as `browser`), keyed in
+   * lower case. A value is `inherit` (the parent's custom model) or a saved name or `@` alias.
+   */
+  subagentTypeMap: Record<string, string>;
   /** `@name` aliases for saved custom model names, accepted by subagents and delegation. */
   modelAliases: Record<string, string>;
   /** Saved name or `@` alias that takes native generation requests after a Google quota error. */
@@ -28,10 +33,19 @@ interface SettingsReader {
   readFileSync(path: string, encoding: 'utf8'): string;
 }
 
-const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases', 'nativeOverflowModel']);
+/** A subagent type name such as `browser`: letters, digits, `.`, `_` or `-`. */
+const SUBAGENT_TYPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+const KNOWN_KEYS = new Set([
+  'hiddenNativeModels',
+  'subagentTierMap',
+  'subagentTypeMap',
+  'modelAliases',
+  'nativeOverflowModel',
+]);
 
 export function defaultAddonSettings(): AddonSettings {
-  return { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} };
+  return { hiddenNativeModels: [], subagentTierMap: {}, subagentTypeMap: {}, modelAliases: {} };
 }
 
 function modelIds(value: unknown): string[] | undefined {
@@ -82,6 +96,21 @@ export function parseAddonSettings(text: string, warn: (message: string) => void
         }
       }
     } else warn(`subagentTierMap in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
+  }
+  if (record.subagentTypeMap !== undefined) {
+    const value = record.subagentTypeMap;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [type, target] of Object.entries(value as Record<string, unknown>)) {
+        if (!SUBAGENT_TYPE.test(type)) {
+          warn(`Ignoring subagent type "${type}" in subagentTypeMap; use letters, digits, ".", "_" or "-"`);
+        } else if (typeof target === 'string' && target.trim() && target.length <= 256) {
+          const trimmed = target.trim();
+          settings.subagentTypeMap[type.toLowerCase()] = trimmed.toLowerCase() === 'inherit' ? 'inherit' : trimmed;
+        } else {
+          warn(`subagentTypeMap.${type} must be "inherit" or the saved name or @alias of a custom model; ignoring it`);
+        }
+      }
+    } else warn(`subagentTypeMap in ${ADDON_SETTINGS_FILE} must be an object; ignoring it`);
   }
   if (record.modelAliases !== undefined) {
     const value = record.modelAliases;

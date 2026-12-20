@@ -142,11 +142,13 @@ function subagentResolver(customModels) {
     const aliases = loadAddonSettings().modelAliases;
     return (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(customModels, selector, aliases)?.name;
 }
-/** Attach the configured native tier map to a built-in parent's routing context. */
+/** Attach the configured native tier map and subagent type map to a built-in parent's routing context. */
 function withTierMap(context) {
-    const tierMap = loadAddonSettings().subagentTierMap;
-    if (Object.keys(tierMap).length)
-        context.tierMap = tierMap;
+    const { subagentTierMap, subagentTypeMap } = loadAddonSettings();
+    if (Object.keys(subagentTierMap).length)
+        context.tierMap = subagentTierMap;
+    if (Object.keys(subagentTypeMap).length)
+        context.typeMap = subagentTypeMap;
     return context;
 }
 let loggedNativePickerModels = '';
@@ -1009,8 +1011,10 @@ function downloadFileContent(url, authHeader) {
 function handleCustomModelRequest(res, model, body, isStream, options = {}) {
     if (res.destroyed || res.writableEnded || rejectDuringShutdown(res))
         return;
+    const settings = loadAddonSettings();
     void (0, customRequest_1.runCustomModelRequest)(res, model, body, isStream, loadCustomModels(), options.cloudEnvelope ?? true, 'request', {
-        modelAliases: loadAddonSettings().modelAliases,
+        modelAliases: settings.modelAliases,
+        subagentTypeMap: settings.subagentTypeMap,
         overflowFrom: options.overflowFrom,
         requestedModel: options.requestedModel,
     });

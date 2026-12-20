@@ -230,6 +230,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
     let prepared;
     try {
         prepared = subagentRouting_1.subagentRouting.prepareRequest(originalBody, resolveSubagent, primary.name);
+        if (routing.subagentTypeMap && Object.keys(routing.subagentTypeMap).length)
+            prepared.context.typeMap = routing.subagentTypeMap;
         originalBody = prepared.body;
         if (prepared.modelName)
             primary = (0, subagentModels_1.resolveConfiguredSubagentModel)(allModels, prepared.modelName);

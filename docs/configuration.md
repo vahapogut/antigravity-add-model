@@ -351,8 +351,11 @@ selections produce an error instead of silently choosing another model.
 Under a built-in parent, those native values can be mapped to custom models with
 `subagentTierMap` in [addon settings](#map-native-subagent-tiers-to-custom-models),
 so a child doesn't use Google quota when the parent forgets to name a custom
-model or a built-in command asks for `flash`. Instead of a saved name, `Model` can
-also be an `@` alias from [`modelAliases`](#model-aliases), such as `@review`.
+model or a built-in command asks for `flash`. Under any parent, a kind of subagent
+such as `browser` can get its own model with
+[`subagentTypeMap`](#route-subagent-types-to-a-model). Instead of a saved name,
+`Model` can also be an `@` alias from [`modelAliases`](#model-aliases), such as
+`@review`.
 
 The proxy gives each custom-model spawn its own temporary routing marker. The
 child's first request can select its model before the parent receives the tool
@@ -667,6 +670,34 @@ explicit custom selection, including the output-limit cap for children of built-
 parents, and the parent's history keeps the tier it asked for. A missing or
 disabled target is an error, as for an explicit selection. A value can also be
 an `@` alias from `modelAliases`.
+
+### Route subagent types to a model
+
+`subagentTypeMap` picks the model for a kind of subagent, by the `TypeName` that
+`invoke_subagent` passes, such as `browser`. Antigravity tells the parent to start
+browser subagents on `flash`, so with a custom parent those children run on Gemini
+and use your Google quota. The map sends them elsewhere:
+
+```json
+{
+  "subagentTypeMap": {
+    "browser": "inherit"
+  }
+}
+```
+
+A value is `inherit` or the exact saved name or `@` alias of a custom model:
+
+- `inherit` sends the child to the custom parent's model. Under a built-in parent
+  it changes nothing, since the child already follows the native parent.
+- A saved name or alias sends the child to that model under any parent. It wins
+  over `subagentTierMap`.
+
+The map applies only when the parent leaves `Model` empty or picks a native tier
+(`inherit`, `flash_lite`, `flash` or `pro`). A parent that names a custom model or
+alias keeps that choice. Types are matched without regard to case, and types
+without an entry behave as before. The parent's history keeps the tier it asked
+for, and a missing or disabled target is an error, as for an explicit selection.
 
 ### Model aliases
 

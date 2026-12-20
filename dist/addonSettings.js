@@ -14,9 +14,17 @@ exports.ADDON_SETTINGS_FILE = 'addon_settings.json';
 exports.SUBAGENT_TIERS = ['inherit', 'flash_lite', 'flash', 'pro'];
 /** `@` followed by a letter or digit, then letters, digits, `.`, `_` or `-`. */
 exports.MODEL_ALIAS = /^@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const KNOWN_KEYS = new Set(['hiddenNativeModels', 'subagentTierMap', 'modelAliases', 'nativeOverflowModel']);
+/** A subagent type name such as `browser`: letters, digits, `.`, `_` or `-`. */
+const SUBAGENT_TYPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const KNOWN_KEYS = new Set([
+    'hiddenNativeModels',
+    'subagentTierMap',
+    'subagentTypeMap',
+    'modelAliases',
+    'nativeOverflowModel',
+]);
 function defaultAddonSettings() {
-    return { hiddenNativeModels: [], subagentTierMap: {}, modelAliases: {} };
+    return { hiddenNativeModels: [], subagentTierMap: {}, subagentTypeMap: {}, modelAliases: {} };
 }
 function modelIds(value) {
     if (!Array.isArray(value))
@@ -76,6 +84,25 @@ function parseAddonSettings(text, warn = () => { }) {
         }
         else
             warn(`subagentTierMap in ${exports.ADDON_SETTINGS_FILE} must be an object; ignoring it`);
+    }
+    if (record.subagentTypeMap !== undefined) {
+        const value = record.subagentTypeMap;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            for (const [type, target] of Object.entries(value)) {
+                if (!SUBAGENT_TYPE.test(type)) {
+                    warn(`Ignoring subagent type "${type}" in subagentTypeMap; use letters, digits, ".", "_" or "-"`);
+                }
+                else if (typeof target === 'string' && target.trim() && target.length <= 256) {
+                    const trimmed = target.trim();
+                    settings.subagentTypeMap[type.toLowerCase()] = trimmed.toLowerCase() === 'inherit' ? 'inherit' : trimmed;
+                }
+                else {
+                    warn(`subagentTypeMap.${type} must be "inherit" or the saved name or @alias of a custom model; ignoring it`);
+                }
+            }
+        }
+        else
+            warn(`subagentTypeMap in ${exports.ADDON_SETTINGS_FILE} must be an object; ignoring it`);
     }
     if (record.modelAliases !== undefined) {
         const value = record.modelAliases;

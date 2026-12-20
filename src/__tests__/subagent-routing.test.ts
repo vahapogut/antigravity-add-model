@@ -623,6 +623,81 @@ describe('subagent routing at the common Gemini boundary', () => {
     });
   });
 
+  describe('subagent type map (#126)', () => {
+    const typed = (Model: string | undefined, TypeName = 'browser') => ({
+      content: {
+        role: 'model',
+        parts: [
+          {
+            functionCall: {
+              name: 'invoke_subagent',
+              args: { Subagents: [{ ...(Model ? { Model } : {}), Prompt: 'Task 0', TypeName }] },
+            },
+          },
+        ],
+      },
+    });
+    const prepare = (bridge: SubagentRoutingBridge, parentModel?: string, typeMap?: Record<string, string>) => {
+      const context = bridge.prepareRequest(parent(), resolve).context;
+      if (parentModel) context.modelName = parentModel;
+      if (typeMap) context.typeMap = typeMap;
+      return context;
+    };
+
+    it.each([
+      ['inherit', 'custom-c'],
+      ['custom-a', 'custom-a'],
+    ])("routes a custom parent's browser child asked for flash to %s and restores flash", (target, expected) => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, 'custom-c', { browser: target });
+      const emitted = bridge.rewriteCandidate(typed('flash'), context, resolve);
+      expect(call(emitted).args.Subagents[0]).toMatchObject({ Model: 'inherit', TypeName: 'browser' });
+      expect(bridge.prepareRequest(child(prompt(emitted)), resolve).modelName).toBe(expected);
+      const restored = bridge.prepareRequest(history(emitted), resolve).body;
+      const args = (restored.contents[1].parts[0].functionCall as ReturnType<typeof call>).args;
+      expect(args.Subagents[0]).toMatchObject({ Model: 'flash', Prompt: 'Task 0', TypeName: 'browser' });
+    });
+
+    it("leaves a built-in parent's child alone for inherit, which means the native parent model", () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, undefined, { browser: 'inherit' });
+      const emitted = bridge.rewriteCandidate(typed('flash'), context, resolve);
+      expect(call(emitted).args.Subagents[0]).toEqual({ Model: 'flash', Prompt: 'Task 0', TypeName: 'browser' });
+    });
+
+    it("sends a built-in parent's child to a named model ahead of the tier map", () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, undefined, { browser: 'custom-a' });
+      context.tierMap = { flash: 'custom-b' };
+      const emitted = bridge.rewriteCandidate(typed('flash'), context, resolve);
+      expect(bridge.prepareRequest(child(prompt(emitted)), resolve).modelName).toBe('custom-a');
+    });
+
+    it('keeps an explicit custom selection and leaves other subagent types unchanged', () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, 'custom-c', { browser: 'custom-a' });
+      const explicit = bridge.rewriteCandidate(typed('custom-b'), context, resolve);
+      expect(bridge.prepareRequest(child(prompt(explicit)), resolve).modelName).toBe('custom-b');
+      const other = bridge.rewriteCandidate(typed('flash', 'research'), context, resolve);
+      expect(call(other).args.Subagents[0]).toEqual({ Model: 'flash', Prompt: 'Task 0', TypeName: 'research' });
+    });
+
+    it('matches the type name without regard to case', () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, 'custom-c', { browser: 'inherit' });
+      const emitted = bridge.rewriteCandidate(typed('flash', 'Browser'), context, resolve);
+      expect(bridge.prepareRequest(child(prompt(emitted)), resolve).modelName).toBe('custom-c');
+    });
+
+    it('fails visibly when the named model is missing or disabled', () => {
+      const bridge = new SubagentRoutingBridge();
+      const context = prepare(bridge, 'custom-c', { browser: 'models/removed' });
+      const value = typed('flash');
+      expect(() => bridge.rewriteCandidate(value, context, resolve)).toThrow(/enabled configured/);
+      expect(call(value).args.Subagents[0].Model).toBe('flash');
+    });
+  });
+
   describe('@ model aliases (#113)', () => {
     const aliasResolve = (name: string) => (name === '@review' ? 'custom-b' : name.startsWith('@') ? undefined : resolve(name));
 
