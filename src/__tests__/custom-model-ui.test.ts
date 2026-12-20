@@ -296,6 +296,7 @@ describe('custom model settings in the preserved vendor preload', () => {
       ],
     });
     expect(f.document.body.textContent).toContain('0 selected');
+    expect(f.document.activeElement?.closest('[role="dialog"]')).toBeTruthy();
   });
   it('offers explicit ChatGPT plan consent, account-specific models and opt-in native roles without exposing credentials', async () => {
     const f = await fixture();

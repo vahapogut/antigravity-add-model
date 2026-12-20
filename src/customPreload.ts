@@ -2697,6 +2697,7 @@ window.addEventListener('DOMContentLoaded', () => {
           draw();
           setStatus(status, added.message || 'Selected ChatGPT models added.');
           await renderCustomModelsList();
+          footer.focus({ preventScroll: true });
           setTimeout(updateCount, 0);
         },
         status,
@@ -2722,6 +2723,7 @@ window.addEventListener('DOMContentLoaded', () => {
         ),
       );
       const footer = element('div', 'agy-chatgpt-footer');
+      footer.tabIndex = -1;
       footer.append(count, add);
       modelArea.append(
         toolbar,

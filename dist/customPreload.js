@@ -1893,6 +1893,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 draw();
                 setStatus(status, added.message || 'Selected ChatGPT models added.');
                 await renderCustomModelsList();
+                footer.focus({ preventScroll: true });
                 setTimeout(updateCount, 0);
             }, status, true);
             toolbar.append(load, button('Select visible', () => {
@@ -1905,6 +1906,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 draw();
             }, status));
             const footer = element('div', 'agy-chatgpt-footer');
+            footer.tabIndex = -1;
             footer.append(count, add);
             modelArea.append(toolbar, list, roles, element('p', 'agy-muted', 'Unknown context limits start at 32,768 tokens. Verify limits before long conversations.'), footer);
             search.addEventListener('input', draw);
