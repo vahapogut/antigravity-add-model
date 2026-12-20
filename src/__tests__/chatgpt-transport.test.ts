@@ -124,6 +124,22 @@ const request = {
 };
 
 describe('ChatGPT plan production transport against isolated HTTP fixtures', () => {
+  it('validates real SSE events even when an intermediary replaces their MIME header', async () => {
+    const { model } = await fixture((_body, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+      for (const event of [{ type: 'response.output_text.delta', delta: 'OK' }, completed])
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      res.end();
+    });
+    expect(await runGenerationProbe(model)).toMatchObject({ success: true });
+  });
+  it('does not accept a JSON success response in place of completed SSE inference', async () => {
+    const { model } = await fixture((_body, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ output_text: 'OK', status: 'completed' }));
+    });
+    expect(await runGenerationProbe(model)).toMatchObject({ success: false, status: 502 });
+  });
   it('shows the redacted plan failure in its explicit generation test without exposing provider bodies', async () => {
     const { model } = await fixture((_body, res) =>
       stream(res, [{ type: 'response.incomplete', response: { error: { message: 'private-provider-detail' } } }]),

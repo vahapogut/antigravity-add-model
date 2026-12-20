@@ -558,27 +558,12 @@ export async function runCustomModelRequest(
             );
           }
 
-          if (chatgpt && !String(upstream.headers['content-type']).toLowerCase().includes('text/event-stream')) {
-            const contentType = String(upstream.headers['content-type']).split(';')[0].trim().toLowerCase();
-            const category = ['application/json', 'text/html', 'text/plain'].includes(contentType)
-              ? contentType
-              : 'an unsupported content type';
-            const body = await boundedErrorBody(upstream);
-            try {
-              const parsed = JSON.parse(body);
-              if (parsed?.error?.code) throw chatgptPlanFailure(502, parsed, upstream.headers['x-request-id']);
-            } catch (error) {
-              if (error instanceof ChatGPTError) throw error;
-            }
-            throw new UpstreamError(
-              `ChatGPT plan response used ${category} instead of its required event stream.`,
-              502,
-              false,
-              0,
-              false,
-            );
-          }
-          if ((isStream || chatgpt) && String(upstream.headers['content-type']).includes('text/event-stream')) {
+          // Some intermediaries omit/replace the MIME header. Verify actual SSE framing and
+          // response.completed instead; JSON/HTML responses still cannot become a success.
+          if (
+            (isStream || chatgpt) &&
+            (chatgpt || String(upstream.headers['content-type']).includes('text/event-stream'))
+          ) {
             const decoder = new StringDecoder('utf8');
             let buffer = '';
             let dataLines: string[] = [];
