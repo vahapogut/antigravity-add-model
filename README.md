@@ -385,3 +385,7 @@ Maintained by **[vahapogut](https://github.com/vahapogut)** · [LinkedIn](https:
 If the addon saves you time, you can support its maintenance through [GitHub Sponsors](https://github.com/sponsors/vahapogut).
 
 <p align="center"><a href="#quick-links">↑ Back to quick links</a></p>
+
+### ChatGPT plan integration (preview)
+
+Connect a ChatGPT account and add eligible plan models from the addon settings. This opt-in preview uses shared plan limits, separate from API-key billing. See [ChatGPT plan preview](docs/chatgpt-plan.md) for setup and limitations.
