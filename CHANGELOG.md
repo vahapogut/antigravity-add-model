@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased — ChatGPT account sign-in and storage
+
+- Add opt-in ChatGPT registration, verified sign-in, encrypted account storage, serialized refresh and sign-out. Model transport and settings UI follow separately.
+
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
 ### Unreleased — Subagent types on custom models
