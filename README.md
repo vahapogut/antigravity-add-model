@@ -318,19 +318,26 @@ To turn gateway mode on, add this to `~/.gemini/config/config.json` (Windows: `C
         "maxTokens": 128000,
         "maxOutputTokens": 16384
       }
-    ]
+    ],
+    "tiers": {
+      "flashLite": ["PROVIDER_MODEL_ID"],
+      "flash": ["PROVIDER_MODEL_ID"],
+      "pro": ["PROVIDER_MODEL_ID"]
+    }
   }
 }
 ```
 
 - **`url`**: with `openai`, Antigravity adds `/v1/chat/completions` to it. Plain `http://` works only for the same computer, for example `http://localhost:11434` for Ollama.
 - **`wireProtocol`**: `openai` for OpenAI-compatible APIs, or `genai` (the default) for the Gemini API format.
-- **`models.list`**: your provider's model IDs and limits. Google's [model settings](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway#configure-models) cover images, thinking, and the other fields.
+- **`models.list`**: your provider's model IDs and limits. Google's [model settings](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway#configure-models) cover images, thinking, and the `provider` field, which the Orchestrator needs for IDs without a `google/`, `anthropic/` or `openai/` prefix.
+- **`models.tiers`**: the models for small background tasks (`flashLite`) and for the Flash and Pro tiers. Without it, Antigravity may ask your provider for a Gemini model that it does not have.
+- **Web search**: it uses Google's search tool, so it may not work with other providers.
 
-**Want several providers in this mode?** The [optional gateway](#optional-gateway-and-web-dashboard) above can be that one address. Set `url` to `http://127.0.0.1:51000`, `apiKey` to the gateway token, and `wireProtocol` to `genai`. Your aliases are the model IDs, and you can leave out `models` because the gateway lists them.
+**Want several providers in this mode?** The [optional gateway](#optional-gateway-and-web-dashboard) above can be that one address. In the same settings, set `url` to `http://127.0.0.1:51000`, `apiKey` to the gateway token, and `wireProtocol` to `genai`, and use your gateway aliases as the model IDs. Web search does not work through it: the gateway leaves out Google's search tool, so the model answers without searching.
 
 > [!NOTE]
-> This section follows Google's documentation and has not been tested with Antigravity itself. The optional gateway was checked with the requests that Google documents. A reader [reports on Habr](https://habr.com/ru/articles/1122732/comments/#comment_30768946) (in Russian) that the desktop app runs this way with OpenRouter and DeepSeek.
+> This section follows Google's documentation and has not been tested with Antigravity itself. The optional gateway was checked with the requests that Google documents. A reader [reports on Habr](https://habr.com/ru/articles/1122732/comments/#comment_30768946) (in Russian) that the desktop app runs in this mode with OpenRouter and DeepSeek. [Their OpenRouter settings](https://habr.com/ru/articles/1122732/comments/#comment_30771958) use `genai` instead of `openai`.
 
 ## How it fits together
 
