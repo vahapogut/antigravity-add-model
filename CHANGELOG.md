@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Antigravity's own gateway mode
+
+- README: a section on the gateway mode of Antigravity 2.15.0 and `agy` 1.2.15, which sends every model request to one address, without a Google sign-in and without this addon. It compares the two, gives a sample `config.json`, and shows how to use the optional gateway as that address. The compatibility guide explains why models saved in the addon are not available in that mode. Both follow Google's documentation and have not been tested with Antigravity itself.
+
 ### Unreleased — Subagent types on custom models
 
 - `subagentTypeMap` in `addon_settings.json` picks the model for a kind of subagent by its `TypeName`, such as `browser`. Antigravity tells the parent to start browser subagents on `flash`, so under a custom parent they ran on Gemini and could fail with a Google quota error. `"browser": "inherit"` keeps them on the custom parent's model; a saved name or `@` alias sends them to that model under any parent. A parent that names a custom model keeps its choice, types without an entry behave as before, and a missing or disabled target is an error (#126). See [subagent types](docs/configuration.md#route-subagent-types-to-a-model).

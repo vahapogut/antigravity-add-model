@@ -411,6 +411,12 @@ Could not determine Vertex model ID
 
 Native Gemini models keep working in that mode. Custom models need the Google account (Cloud Code) usage mode; switch back to it in Antigravity's settings to use them. The addon does not intercept `aiplatform.googleapis.com` (issue #86).
 
+## Gateway mode does not use the addon
+
+Antigravity 2.15.0 and later has its own [gateway mode](../README.md#antigravitys-own-gateway-mode), which sends every model request to the address in `gateway.url`. Those requests do not go through the Cloud Code endpoints that the addon redirects, so models saved in the addon are not available while gateway mode is on.
+
+To go back to the addon, set `gateway.enabled` to `false` in `~/.gemini/config/config.json`, remove any `AGY_LLM_GATEWAY_*` environment variables, restart Antigravity, and sign in with your Google account. This follows Google's documentation; gateway mode and the addon have not been tested on the same installation.
+
 ## Provider 403/404 errors are a separate problem
 
 The `UNSUPPORTED_LOCATION` response in issue #1 is a Google account/service
