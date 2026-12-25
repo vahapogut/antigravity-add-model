@@ -32,6 +32,8 @@
 
 Add external API providers and local models alongside Antigravity's built-in models. Configure them in Settings, switch models from the chat picker, and optionally route requests through a gateway with history, fallback providers, and a browser dashboard.
 
+Only need your own models, not Google's? Antigravity 2.15.0 and later can do that on its own. See [Antigravity's own gateway mode](#antigravitys-own-gateway-mode) before you install.
+
 Also interested in Claude? Explore [Claude Desktop & Claude Code CLI Custom Model Enabler](https://github.com/vahapogut/claude-add-model), the sister project for custom models in Claude Desktop and Claude Code CLI.
 
 > [!IMPORTANT]
@@ -282,6 +284,60 @@ ssh -N -L 51000:127.0.0.1:51000 -L 51001:127.0.0.1:51001 user@gateway-host
 ```
 
 Keep the tunnel open and use the local URLs from the table above. Both gateway listeners bind to loopback by default. For an explicit network listener or HTTPS reverse proxy, see the [remote access guide](gateway/README.md#remote-access).
+
+## Antigravity's own gateway mode
+
+Antigravity can also send every model request to one address that you choose, without this addon. Google calls this the [Enterprise Gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway). It needs the Antigravity app 2.15.0 or later, or `agy` 1.2.15 or later. Google's list of supported tools does not include the Antigravity IDE.
+
+| | Gateway mode | This addon |
+| --- | --- | --- |
+| Google sign-in | Not used, and cannot be combined with this mode | Required |
+| Google models from your account | Not available | Stay in the picker next to yours |
+| Providers | One address for all models | One per model |
+| API keys | Plain text in `config.json`, or an environment variable | Encrypted |
+| Installed app | Not changed | Changed by the installer |
+
+Gateway mode is enough if you only want your own models from one provider. The addon is for using them together with Google's.
+
+To turn gateway mode on, add this to `~/.gemini/config/config.json` (Windows: `C:\Users\<name>\.gemini\config\config.json`), keep any settings already in the file, and restart Antigravity:
+
+```json
+{
+  "gateway": {
+    "enabled": true,
+    "url": "https://openrouter.ai/api",
+    "apiKey": "YOUR_API_KEY",
+    "wireProtocol": "openai"
+  },
+  "models": {
+    "defaultModelId": "PROVIDER_MODEL_ID",
+    "list": [
+      {
+        "modelId": "PROVIDER_MODEL_ID",
+        "displayName": "My model",
+        "maxTokens": 128000,
+        "maxOutputTokens": 16384
+      }
+    ],
+    "tiers": {
+      "flashLite": ["PROVIDER_MODEL_ID"],
+      "flash": ["PROVIDER_MODEL_ID"],
+      "pro": ["PROVIDER_MODEL_ID"]
+    }
+  }
+}
+```
+
+- **`url`**: with `openai`, Antigravity adds `/v1/chat/completions` to it. Plain `http://` works only for the same computer, for example `http://localhost:11434` for Ollama.
+- **`wireProtocol`**: `openai` for OpenAI-compatible APIs, or `genai` (the default) for the Gemini API format.
+- **`models.list`**: your provider's model IDs and limits. Google's [model settings](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway#configure-models) cover images, thinking, and the `provider` field, which the Orchestrator needs for IDs without a `google/`, `anthropic/` or `openai/` prefix.
+- **`models.tiers`**: the models for small background tasks (`flashLite`) and for the Flash and Pro tiers. Without it, Antigravity may ask your provider for a Gemini model that it does not have.
+- **Web search**: it uses Google's search tool, so it may not work with other providers.
+
+**Want several providers in this mode?** The [optional gateway](#optional-gateway-and-web-dashboard) above can be that one address. In the same settings, set `url` to `http://127.0.0.1:51000`, `apiKey` to the gateway token, and `wireProtocol` to `genai`, and use your gateway aliases as the model IDs. Web search does not work through it: the gateway leaves out Google's search tool, so the model answers without searching.
+
+> [!NOTE]
+> This section follows Google's documentation and has not been tested with Antigravity itself. The optional gateway was checked with the requests that Google documents. A reader [reports on Habr](https://habr.com/ru/articles/1122732/comments/#comment_30768946) (in Russian) that the desktop app runs in this mode with OpenRouter and DeepSeek. [Their OpenRouter settings](https://habr.com/ru/articles/1122732/comments/#comment_30771958) use `genai` instead of `openai`.
 
 ## How it fits together
 
