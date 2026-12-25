@@ -1,5 +1,11 @@
 # Changelog
 
+### Unreleased — ChatGPT account sign-in and storage
+
+- Recover pending token renewal after identity-validation outages and permit reconnection when stored credentials cannot be decrypted.
+
+- Add opt-in ChatGPT registration, verified sign-in, encrypted account storage, serialized refresh and sign-out. Model transport and settings UI follow separately.
+
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
 ### Unreleased — Antigravity's own gateway mode
