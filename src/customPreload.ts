@@ -2607,12 +2607,27 @@ window.addEventListener('DOMContentLoaded', () => {
     const root = settingsRoot || (settingsRoute ? document.body : null);
     if (!root) return null;
     const headings = Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[role="heading"],div,span'));
-    const heading = headings.find(
-      (node) =>
-        node.children.length === 0 &&
-        /^(Models\s*(?:&|and)\s*Usage|Model Settings|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') &&
-        isSettingsContent(node),
+    const isModelsScreen = /^models$/i.test(
+      new URLSearchParams(window.location.search).get('settingsScreen') || '',
     );
+    const heading =
+      headings.find(
+        (node) =>
+          node.children.length === 0 &&
+          (/^(Models\s*(?:&|and)\s*Usage|Model Settings|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') ||
+            (/^H[1-4]$/.test(node.tagName) &&
+              !node.closest('[data-testid="settings-sidebar"]') &&
+              /^Models$/i.test(node.textContent?.trim() || ''))) &&
+          isSettingsContent(node),
+      ) ||
+      (isModelsScreen
+        ? Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[role="heading"]')).find(
+            (node) =>
+              !node.closest('[data-testid="settings-sidebar"]') &&
+              isSettingsContent(node) &&
+              Boolean(node.textContent?.trim()),
+          )
+        : undefined);
     if (heading) {
       const section = heading.closest('section');
       if (section && root.contains(section)) return section;

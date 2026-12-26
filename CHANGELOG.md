@@ -2,6 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Custom Models panel on Antigravity 2.43+
+
+- `findSettingsMount()` now recognizes the standalone `Models` screen introduced when Antigravity 2.43 split `Models & Usage` into separate `Models` and `Usage` screens, and falls back to the active `?settingsScreen=Models` screen so the **Custom Models** panel also mounts under localized UI languages (such as Simplified Chinese).
+
 ### Unreleased — Antigravity's own gateway mode
 
 - README: a section on the gateway mode of Antigravity 2.15.0 and `agy` 1.2.15, which sends every model request to one address, without a Google sign-in and without this addon. It compares the two, gives a sample `config.json`, and shows how to use the optional gateway as that address. The compatibility guide explains why models saved in the addon are not available in that mode. Both follow Google's documentation and have not been tested with Antigravity itself.
