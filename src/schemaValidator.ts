@@ -13,7 +13,12 @@
 import { effortGroupConflicts, type CatalogIdentity } from './proxy/modelCatalog';
 
 import { PROVIDERS, workersAiAccountPath } from './providers';
-import { COMPACTION_TOKEN_RESERVE, NATIVE_DEFAULT_CHECKPOINT_THRESHOLD, detectModelCapabilities } from './proxy/modelUtils';
+import { assertChatGPTPlanModel } from './chatgptProtocol';
+import {
+  COMPACTION_TOKEN_RESERVE,
+  NATIVE_DEFAULT_CHECKPOINT_THRESHOLD,
+  detectModelCapabilities,
+} from './proxy/modelUtils';
 
 interface ValidationResult {
   valid: boolean;
@@ -104,6 +109,13 @@ export function validateCustomModel(model: unknown): ValidationResult {
   }
 
   const provider = m.provider as string;
+  if (provider === 'chatgpt-plan') {
+    try {
+      assertChatGPTPlanModel(m as never);
+    } catch (error) {
+      return { valid: false, error: (error as Error).message };
+    }
+  }
   // Validate provider is one of the supported types
   const validProviders = PROVIDERS.map((provider) => provider.id);
   if (!validProviders.includes(provider)) {
@@ -118,7 +130,10 @@ export function validateCustomModel(model: unknown): ValidationResult {
       return { valid: false, error: 'API URL must use http or https protocol' };
     }
     if (url.username || url.password) {
-      return { valid: false, error: 'Use the API key or custom headers field instead of embedding credentials in the API URL' };
+      return {
+        valid: false,
+        error: 'Use the API key or custom headers field instead of embedding credentials in the API URL',
+      };
     }
     if (workersAiAccountPath(apiUrl, provider) && m.apiFormat !== undefined && m.apiFormat !== 'openai') {
       return { valid: false, error: 'Cloudflare Workers AI requires the OpenAI compatible API format' };
@@ -144,17 +159,35 @@ export function validateCustomModel(model: unknown): ValidationResult {
   if (m.apiFormat !== undefined && !['openai', 'responses', 'anthropic', 'google'].includes(m.apiFormat as string)) {
     return { valid: false, error: 'apiFormat must be openai, responses, anthropic or google' };
   }
-  if (m.provider === 'google-cloudcode' && m.apiFormat !== undefined && m.apiFormat !== 'google') return { valid: false, error: 'Google Cloud Code requires the google API format' };
-  for (const field of ['enabled', 'rawUrl', 'gateway', 'supportsVision', 'supportsThinking', 'encryptedHeaders', 'encryptedGoogleAccounts']) {
-    if (m[field] !== undefined && typeof m[field] !== 'boolean') return { valid: false, error: `${field} must be a boolean` };
+  if (m.provider === 'google-cloudcode' && m.apiFormat !== undefined && m.apiFormat !== 'google')
+    return { valid: false, error: 'Google Cloud Code requires the google API format' };
+  for (const field of [
+    'enabled',
+    'rawUrl',
+    'gateway',
+    'supportsVision',
+    'supportsThinking',
+    'encryptedHeaders',
+    'encryptedGoogleAccounts',
+  ]) {
+    if (m[field] !== undefined && typeof m[field] !== 'boolean')
+      return { valid: false, error: `${field} must be a boolean` };
   }
   if (m.effortGroup !== undefined) {
     const g = m.effortGroup as Record<string, unknown>;
     const ok =
-      g && typeof g === 'object' && typeof g.id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(g.id) &&
-      typeof g.displayName === 'string' && typeof g.label === 'string' &&
+      g &&
+      typeof g === 'object' &&
+      typeof g.id === 'string' &&
+      /^[a-z0-9][a-z0-9-]*$/.test(g.id) &&
+      typeof g.displayName === 'string' &&
+      typeof g.label === 'string' &&
       ['low', 'medium', 'high', 'xhigh'].includes(g.suffix as string);
-    if (!ok) return { valid: false, error: 'effortGroup needs a lowercase id, displayName, label and suffix low|medium|high|xhigh' };
+    if (!ok)
+      return {
+        valid: false,
+        error: 'effortGroup needs a lowercase id, displayName, label and suffix low|medium|high|xhigh',
+      };
   }
   for (const field of ['reasoningEffort', 'compactionReasoningEffort']) {
     // 'max' is a valid provider effort (e.g. Meta Muse) for normal requests.
@@ -167,19 +200,40 @@ export function validateCustomModel(model: unknown): ValidationResult {
       return { valid: false, error: `Invalid ${field}` };
     }
   }
-  for (const field of ['contextWindow', 'maxOutputTokens', 'thinkingBudget', 'timeout', 'idleTimeout', 'retryBudgetMs', 'maxRetries']) {
+  for (const field of [
+    'contextWindow',
+    'maxOutputTokens',
+    'thinkingBudget',
+    'timeout',
+    'idleTimeout',
+    'retryBudgetMs',
+    'maxRetries',
+  ]) {
     const value = m[field];
     const minimum = field === 'thinkingBudget' || field === 'maxRetries' ? 0 : 1;
-    const maximum = field === 'maxRetries' ? 5 : ['timeout', 'idleTimeout', 'retryBudgetMs'].includes(field) ? 3_600_000 : 1_000_000_000;
+    const maximum =
+      field === 'maxRetries'
+        ? 5
+        : ['timeout', 'idleTimeout', 'retryBudgetMs'].includes(field)
+          ? 3_600_000
+          : 1_000_000_000;
     if (value !== undefined && (!Number.isSafeInteger(value) || Number(value) < minimum || Number(value) > maximum)) {
       return { valid: false, error: `${field} must be an integer from ${minimum} to ${maximum}` };
     }
   }
-  if (m.contextWindow !== undefined && m.maxOutputTokens !== undefined && Number(m.maxOutputTokens) >= Number(m.contextWindow)) {
+  if (
+    m.contextWindow !== undefined &&
+    m.maxOutputTokens !== undefined &&
+    Number(m.maxOutputTokens) >= Number(m.contextWindow)
+  ) {
     return { valid: false, error: 'maxOutputTokens must be smaller than contextWindow' };
   }
   if (m.compactionThresholdPercent !== undefined) {
-    if (!Number.isSafeInteger(m.compactionThresholdPercent) || Number(m.compactionThresholdPercent) < 10 || Number(m.compactionThresholdPercent) > 90) {
+    if (
+      !Number.isSafeInteger(m.compactionThresholdPercent) ||
+      Number(m.compactionThresholdPercent) < 10 ||
+      Number(m.compactionThresholdPercent) > 90
+    ) {
       return { valid: false, error: 'compactionThresholdPercent must be an integer from 10 to 90' };
     }
     if (m.contextWindow === undefined) {
@@ -187,17 +241,30 @@ export function validateCustomModel(model: unknown): ValidationResult {
     }
     const cap = detectModelCapabilities(m as unknown as Parameters<typeof detectModelCapabilities>[0]);
     if (cap.maxTokens - cap.maxOutputTokens - COMPACTION_TOKEN_RESERVE < NATIVE_DEFAULT_CHECKPOINT_THRESHOLD) {
-      return { valid: false, error: 'IDE 2.5.5 requires at least 50000 input tokens after reserving the real model output limit and 1024 extra tokens before it can apply a custom compaction threshold; use the actual provider limits or leave the threshold unset' };
+      return {
+        valid: false,
+        error:
+          'IDE 2.5.5 requires at least 50000 input tokens after reserving the real model output limit and 1024 extra tokens before it can apply a custom compaction threshold; use the actual provider limits or leave the threshold unset',
+      };
     }
     const threshold = Math.min(
-      Math.floor(cap.maxTokens * Number(m.compactionThresholdPercent) / 100),
+      Math.floor((cap.maxTokens * Number(m.compactionThresholdPercent)) / 100),
       cap.maxTokens - cap.maxOutputTokens - COMPACTION_TOKEN_RESERVE,
     );
     if (threshold < 1024) {
-      return { valid: false, error: 'Compaction needs at least 1024 input tokens after reserving the model output limit and 1024 extra tokens; increase contextWindow or lower maxOutputTokens to the actual provider limit' };
+      return {
+        valid: false,
+        error:
+          'Compaction needs at least 1024 input tokens after reserving the model output limit and 1024 extra tokens; increase contextWindow or lower maxOutputTokens to the actual provider limit',
+      };
     }
   }
-  if (m.fallbackModels !== undefined && (!Array.isArray(m.fallbackModels) || m.fallbackModels.length > 20 || m.fallbackModels.some((value) => typeof value !== 'string' || !value.trim()))) {
+  if (
+    m.fallbackModels !== undefined &&
+    (!Array.isArray(m.fallbackModels) ||
+      m.fallbackModels.length > 20 ||
+      m.fallbackModels.some((value) => typeof value !== 'string' || !value.trim()))
+  ) {
     return { valid: false, error: 'fallbackModels must contain up to 20 saved model names' };
   }
   if (m.nativeRoles !== undefined) {
@@ -211,26 +278,48 @@ export function validateCustomModel(model: unknown): ValidationResult {
     }
   }
   if (m.circuitBreaker !== undefined) {
-    if (!m.circuitBreaker || typeof m.circuitBreaker !== 'object' || Array.isArray(m.circuitBreaker)) return { valid: false, error: 'circuitBreaker must be an object' };
+    if (!m.circuitBreaker || typeof m.circuitBreaker !== 'object' || Array.isArray(m.circuitBreaker))
+      return { valid: false, error: 'circuitBreaker must be an object' };
     const options = m.circuitBreaker as Record<string, unknown>;
-    if (options.enabled !== undefined && typeof options.enabled !== 'boolean') return { valid: false, error: 'circuitBreaker.enabled must be boolean' };
+    if (options.enabled !== undefined && typeof options.enabled !== 'boolean')
+      return { valid: false, error: 'circuitBreaker.enabled must be boolean' };
     for (const field of ['failureThreshold', 'cooldownMs']) {
-      if (options[field] !== undefined && (!Number.isSafeInteger(options[field]) || Number(options[field]) < 1 || Number(options[field]) > 3_600_000)) {
+      if (
+        options[field] !== undefined &&
+        (!Number.isSafeInteger(options[field]) || Number(options[field]) < 1 || Number(options[field]) > 3_600_000)
+      ) {
         return { valid: false, error: `circuitBreaker.${field} must be a positive integer up to 3600000` };
       }
     }
   }
   if (m.customHeaders !== undefined) {
-    if (!m.customHeaders || typeof m.customHeaders !== 'object' || Array.isArray(m.customHeaders)) return { valid: false, error: 'customHeaders must be an object' };
+    if (!m.customHeaders || typeof m.customHeaders !== 'object' || Array.isArray(m.customHeaders))
+      return { valid: false, error: 'customHeaders must be an object' };
     for (const [key, value] of Object.entries(m.customHeaders)) {
-      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) || /^(host|content-length|connection|transfer-encoding)$/i.test(key) || typeof value !== 'string' || /[\r\n]/.test(value)) {
+      if (
+        !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) ||
+        /^(host|content-length|connection|transfer-encoding)$/i.test(key) ||
+        typeof value !== 'string' ||
+        /[\r\n]/.test(value)
+      ) {
         return { valid: false, error: 'customHeaders contains a reserved or invalid header' };
       }
     }
   }
   if (m.extraBody !== undefined) {
-    if (!m.extraBody || typeof m.extraBody !== 'object' || Array.isArray(m.extraBody)) return { valid: false, error: 'extraBody must be an object' };
-    const reserved = ['model', 'messages', 'input', 'instructions', 'contents', 'system', 'systemInstruction', 'tools', 'stream'];
+    if (!m.extraBody || typeof m.extraBody !== 'object' || Array.isArray(m.extraBody))
+      return { valid: false, error: 'extraBody must be an object' };
+    const reserved = [
+      'model',
+      'messages',
+      'input',
+      'instructions',
+      'contents',
+      'system',
+      'systemInstruction',
+      'tools',
+      'stream',
+    ];
     for (const key of Object.keys(m.extraBody)) {
       if (reserved.includes(key)) return { valid: false, error: `extraBody cannot override ${key}` };
     }
@@ -238,31 +327,61 @@ export function validateCustomModel(model: unknown): ValidationResult {
   if (m.systemPrompt !== undefined && (typeof m.systemPrompt !== 'string' || m.systemPrompt.length > 20_000)) {
     return { valid: false, error: 'systemPrompt must be text of at most 20000 characters' };
   }
-  if (m.googleProject !== undefined && typeof m.googleProject !== 'string') return { valid: false, error: 'googleProject must be a string' };
+  if (m.googleProject !== undefined && typeof m.googleProject !== 'string')
+    return { valid: false, error: 'googleProject must be a string' };
   if (m.googleAccounts !== undefined) {
-    if (!Array.isArray(m.googleAccounts) || m.googleAccounts.length > 50) return { valid: false, error: 'googleAccounts must be an array with at most 50 accounts' };
+    if (!Array.isArray(m.googleAccounts) || m.googleAccounts.length > 50)
+      return { valid: false, error: 'googleAccounts must be an array with at most 50 accounts' };
     const ids = new Set();
     for (const entry of m.googleAccounts) {
-      if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id.trim() || ids.has(entry.id)) return { valid: false, error: 'Each Google account needs a unique id' };
+      if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id.trim() || ids.has(entry.id))
+        return { valid: false, error: 'Each Google account needs a unique id' };
       ids.add(entry.id);
       for (const field of ['label', 'email', 'refreshToken', 'accessToken', 'clientId', 'clientSecret', 'project']) {
-        if (entry[field] !== undefined && typeof entry[field] !== 'string') return { valid: false, error: `Google account ${field} must be a string` };
+        if (entry[field] !== undefined && typeof entry[field] !== 'string')
+          return { valid: false, error: `Google account ${field} must be a string` };
       }
-      if (entry.authMode !== undefined && !['custom', 'antigravity'].includes(entry.authMode)) return { valid: false, error: 'Google account authMode must be custom or antigravity' };
-      if (entry.cloudCodeEndpoint !== undefined && !['https://cloudcode-pa.googleapis.com', 'https://daily-cloudcode-pa.googleapis.com'].includes(entry.cloudCodeEndpoint)) return { valid: false, error: 'Google account cloudCodeEndpoint must be an official Cloud Code origin' };
-      if (entry.expiresAt !== undefined && (!Number.isSafeInteger(entry.expiresAt) || entry.expiresAt < 0)) return { valid: false, error: 'Google account expiresAt must be a timestamp in milliseconds' };
-      if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') return { valid: false, error: 'Google account enabled must be a boolean' };
+      if (entry.authMode !== undefined && !['custom', 'antigravity'].includes(entry.authMode))
+        return { valid: false, error: 'Google account authMode must be custom or antigravity' };
+      if (
+        entry.cloudCodeEndpoint !== undefined &&
+        !['https://cloudcode-pa.googleapis.com', 'https://daily-cloudcode-pa.googleapis.com'].includes(
+          entry.cloudCodeEndpoint,
+        )
+      )
+        return { valid: false, error: 'Google account cloudCodeEndpoint must be an official Cloud Code origin' };
+      if (entry.expiresAt !== undefined && (!Number.isSafeInteger(entry.expiresAt) || entry.expiresAt < 0))
+        return { valid: false, error: 'Google account expiresAt must be a timestamp in milliseconds' };
+      if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean')
+        return { valid: false, error: 'Google account enabled must be a boolean' };
     }
   }
   if (m.googlePool !== undefined) {
-    if (!m.googlePool || typeof m.googlePool !== 'object' || Array.isArray(m.googlePool)) return { valid: false, error: 'googlePool must be an object' };
+    if (!m.googlePool || typeof m.googlePool !== 'object' || Array.isArray(m.googlePool))
+      return { valid: false, error: 'googlePool must be an object' };
     const options = m.googlePool as Record<string, unknown>;
-    if (options.nativeFailoverEnabled !== undefined && typeof options.nativeFailoverEnabled !== 'boolean') return { valid: false, error: 'googlePool.nativeFailoverEnabled must be a boolean' };
-    if (options.preferredAccountId !== undefined && (typeof options.preferredAccountId !== 'string' || !options.preferredAccountId.trim() || !Array.isArray(m.googleAccounts) || !m.googleAccounts.some((account) => account.id === options.preferredAccountId))) return { valid: false, error: 'googlePool.preferredAccountId must identify an account in this model' };
-    if (options.strategy !== undefined && !['round-robin', 'least-loaded', 'quota', 'adaptive'].includes(options.strategy as string)) return { valid: false, error: 'Invalid Google pool strategy' };
+    if (options.nativeFailoverEnabled !== undefined && typeof options.nativeFailoverEnabled !== 'boolean')
+      return { valid: false, error: 'googlePool.nativeFailoverEnabled must be a boolean' };
+    if (
+      options.preferredAccountId !== undefined &&
+      (typeof options.preferredAccountId !== 'string' ||
+        !options.preferredAccountId.trim() ||
+        !Array.isArray(m.googleAccounts) ||
+        !m.googleAccounts.some((account) => account.id === options.preferredAccountId))
+    )
+      return { valid: false, error: 'googlePool.preferredAccountId must identify an account in this model' };
+    if (
+      options.strategy !== undefined &&
+      !['round-robin', 'least-loaded', 'quota', 'adaptive'].includes(options.strategy as string)
+    )
+      return { valid: false, error: 'Invalid Google pool strategy' };
     for (const field of ['maxConcurrency', 'cooldownMs']) {
       const maximum = field === 'maxConcurrency' ? 100 : 3_600_000;
-      if (options[field] !== undefined && (!Number.isSafeInteger(options[field]) || Number(options[field]) < 1 || Number(options[field]) > maximum)) return { valid: false, error: `googlePool.${field} must be a positive integer up to ${maximum}` };
+      if (
+        options[field] !== undefined &&
+        (!Number.isSafeInteger(options[field]) || Number(options[field]) < 1 || Number(options[field]) > maximum)
+      )
+        return { valid: false, error: `googlePool.${field} must be a positive integer up to ${maximum}` };
     }
   }
 

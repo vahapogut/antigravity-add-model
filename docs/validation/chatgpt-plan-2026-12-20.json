@@ -1,0 +1,93 @@
+{
+  "startedAt": "2026-12-20T14:36:42.874Z",
+  "mode": "clean deployed addon transport in an isolated Electron harness; no vendor UI or #139",
+  "tests": [
+    {
+      "label": "single",
+      "phase": "tool-call",
+      "parts": 1,
+      "calls": [
+        {
+          "name": "fixture_echo",
+          "hasId": true,
+          "argsMatch": true
+        }
+      ]
+    },
+    {
+      "label": "single",
+      "phase": "tool-result",
+      "foreignTestMarker": false,
+      "matches": true,
+      "markerOccurrences": 1,
+      "textLength": 29,
+      "toolExecutions": 1
+    },
+    {
+      "label": "single",
+      "passed": true,
+      "toolExecutions": 1,
+      "providerCalls": 2,
+      "durationMs": 5545
+    },
+    {
+      "label": "parallel-A",
+      "phase": "tool-call",
+      "parts": 1,
+      "calls": [
+        {
+          "name": "fixture_echo",
+          "hasId": true,
+          "argsMatch": true
+        }
+      ]
+    },
+    {
+      "label": "parallel-B",
+      "phase": "tool-call",
+      "parts": 1,
+      "calls": [
+        {
+          "name": "fixture_echo",
+          "hasId": true,
+          "argsMatch": true
+        }
+      ]
+    },
+    {
+      "label": "parallel-A",
+      "phase": "tool-result",
+      "foreignTestMarker": false,
+      "matches": true,
+      "markerOccurrences": 1,
+      "textLength": 33,
+      "toolExecutions": 1
+    },
+    {
+      "label": "parallel-B",
+      "phase": "tool-result",
+      "foreignTestMarker": false,
+      "matches": true,
+      "markerOccurrences": 1,
+      "textLength": 33,
+      "toolExecutions": 1
+    },
+    {
+      "label": "parallel-A",
+      "passed": true,
+      "toolExecutions": 1,
+      "providerCalls": 2,
+      "durationMs": 4448
+    },
+    {
+      "label": "parallel-B",
+      "passed": true,
+      "toolExecutions": 1,
+      "providerCalls": 2,
+      "durationMs": 4589
+    }
+  ],
+  "externalModel": "gpt-6.3-astra",
+  "concurrentDurationMs": 4589,
+  "finishedAt": "2026-12-20T14:36:53.056Z"
+}

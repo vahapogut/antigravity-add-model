@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-20",
+  "app": "Antigravity Desktop standalone",
+  "appVersion": "2.40.1",
+  "upstream": "899cd94",
+  "chatgptSplitCode": "4a0aabc",
+  "aicodePullRequest": 120,
+  "aicodeHead": "01d2f59d",
+  "integrationCommit": "455d852",
+  "privateQuotaPatch139": false,
+  "nativeRendererQuotaChanges": false,
+  "separateElectronProfile": true,
+  "separateNativeHome": true,
+  "authorization": "Reused existing protected account authorization; privacy onboarding completed manually by user",
+  "timezoneOffsetMinutes": 180,
+  "single": {
+    "nativeCompleted": true,
+    "workedSeconds": 20,
+    "modelSequence": [
+      {
+        "localTime": "12:37:06.061",
+        "model": "gpt-6.3-astra"
+      },
+      {
+        "localTime": "12:37:12.959",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:37:14.637",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:37:16.915",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:37:22.131",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:37:23.597",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:37:26.620",
+        "model": "gpt-6.3-astra"
+      }
+    ],
+    "greetingCasesPassed": 7,
+    "generatedExamplesPassed": 5
+  },
+  "concurrent": {
+    "nativeConversations": 2,
+    "scenarios": ["parallel-b", "parallel-c round2"],
+    "workedSeconds": [20, 18],
+    "overlapEvidence": "Second native turn started before the first native turn completed; both used separate UI windows and separate fixture subfolders.",
+    "combinedRequests": [
+      {
+        "localTime": "12:42:33.458",
+        "model": "gpt-6.3-astra"
+      },
+      {
+        "localTime": "12:42:36.853",
+        "model": "gpt-6.3-astra"
+      },
+      {
+        "localTime": "12:42:42.165",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:42:45.836",
+        "model": "gpt-6.3-astra"
+      },
+      {
+        "localTime": "12:42:47.980",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:42:50.560",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:42:51.662",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:42:53.970",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:42:54.167",
+        "model": "gpt-6.3-astra"
+      },
+      {
+        "localTime": "12:43:00.147",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:43:01.995",
+        "model": "deepseek-flash"
+      },
+      {
+        "localTime": "12:43:04.074",
+        "model": "gpt-6.3-astra"
+      }
+    ],
+    "verification": {
+      "parallelB": {
+        "greetingCasesPassed": 7,
+        "generatedExamplesPassed": 6
+      },
+      "parallelC": {
+        "greetingCasesPassed": 7,
+        "generatedExamplesPassed": 5,
+        "helperCasesPassed": 3,
+        "helperExamplesFilePresent": true,
+        "readmePresent": true
+      }
+    }
+  },
+  "shellCommandsRequested": false,
+  "agentReportedShellCommandsExecuted": false,
+  "toolImplementation": "Native agent file read/edit tools; external verification performed separately",
+  "selectorAfter": {
+    "planner": "gpt-6.3-astra",
+    "executor": "deepseek-flash",
+    "customEntriesStillPresent": true
+  },
+  "limitations": [
+    "AICode role catalog support is provided by separate PR #120 and is not included in the ChatGPT contribution.",
+    "No new OAuth sign-in was claimed; existing authorization was reused.",
+    "This report contains synthetic test data and sanitized model/timestamp records, not raw logs or user conversations."
+  ],
+  "vendorLanguageServerSha256": "ba3ffebc12424e1232275f1b64f5b580ccd0fa7faef214943442697865748feb",
+  "originalVendorLanguageServerUnmodified": true
+}
