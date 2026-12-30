@@ -1324,6 +1324,171 @@ describe('custom model settings in the preserved vendor preload', () => {
   });
 });
 
+// Page structure of the Settings dialog in standalone 2.43.1: "Models & Usage" became two screens, titles are
+// translated, and only the test IDs of the sidebar items keep the same value in every language.
+describe('Settings dialog with separate Models and Usage screens', () => {
+  const titles = {
+    en: { settings: 'Settings', models: 'Models', usage: 'Usage', customizations: 'Customizations' },
+    tr: { settings: 'Ayarlar', models: 'Modeller', usage: 'Kullan\u0131m', customizations: '\u00d6zelle\u015ftirmeler' },
+    ja: { settings: '\u8a2d\u5b9a', models: '\u30e2\u30c7\u30eb', usage: '\u4f7f\u7528\u91cf', customizations: '\u30ab\u30b9\u30bf\u30de\u30a4\u30ba' },
+  };
+  type Screen = 'Models' | 'Usage' | 'Customizations';
+  const conversation = 'http://127.0.0.1:54321/c/conversation?settingsOpen=true';
+  const title = (language: keyof typeof titles, screen: Screen) =>
+    titles[language][screen.toLowerCase() as 'models' | 'usage' | 'customizations'];
+  const page = (language: keyof typeof titles, active: Screen, body = '') =>
+    `<div class="w-full h-full overflow-y-auto"><div id="page-${active}" class="flex flex-col gap-4"><div><h2>${title(language, active)}</h2></div><div class="flex flex-col gap-8">${body}</div></div></div>`;
+  const dialog = (
+    language: keyof typeof titles,
+    active: Screen,
+    { screens = ['Models', 'Usage', 'Customizations'] as Screen[], body = '' } = {},
+  ) =>
+    `<div role="dialog" aria-label="${titles[language].settings}" class="agy-dialog settings-modal-container"><div data-testid="settings-sidebar"><div class="overflow-y-auto"><h1>${titles[language].settings}</h1>${screens
+      .map(
+        (screen) =>
+          `<div><button type="button" data-testid="settings-nav-item-${screen}"${screen === active ? ' aria-current="page"' : ''}><span>${title(language, screen)}</span></button></div>`,
+      )
+      .join('')}</div></div><div id="content">${page(language, active, body)}</div></div>`;
+
+  it.each(['en', 'tr', 'ja'] as const)('mounts on the Models screen in language %s', async (language) => {
+    const f = await fixture(dialog(language, 'Models'), [model], conversation);
+    expect(f.document.querySelector('#page-Models > #agy-custom-models-section')).toBeTruthy();
+    expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
+  });
+
+  it('opens the model editor from the translated Models screen', async () => {
+    const f = await fixture(dialog('tr', 'Models'), [], conversation);
+    await f.click('Add model');
+    expect(f.document.getElementById('agy-modal-overlay')).toBeTruthy();
+    expect(f.input('agy-provider')).toBeTruthy();
+  });
+
+  it('follows the active screen when the user moves between Usage and Models', async () => {
+    const f = await fixture(dialog('tr', 'Usage'), [model], conversation);
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+    const go = (from: Screen, to: Screen) => {
+      f.document.querySelector(`[data-testid="settings-nav-item-${from}"]`)!.removeAttribute('aria-current');
+      f.document.querySelector(`[data-testid="settings-nav-item-${to}"]`)!.setAttribute('aria-current', 'page');
+      f.document.getElementById('content')!.innerHTML = page('tr', to);
+    };
+    go('Usage', 'Models');
+    await vi.waitFor(() =>
+      expect(f.document.querySelector('#page-Models > #agy-custom-models-section')).toBeTruthy(),
+    );
+    go('Models', 'Usage');
+    await vi.waitFor(() => expect(f.document.querySelector('#page-Usage')).toBeTruthy());
+    await new Promise((done) => setTimeout(done, 200));
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  it('uses the Usage screen when the app hides the Models screen for the account', async () => {
+    const f = await fixture(
+      dialog('tr', 'Usage', { screens: ['Usage', 'Customizations'] }),
+      [model],
+      conversation,
+    );
+    expect(f.document.querySelector('#page-Usage > #agy-custom-models-section')).toBeTruthy();
+  });
+
+  it.each(['en', 'tr'] as const)('keeps the panel in a narrow window without a sidebar in language %s', async (language) => {
+    const f = await fixture(
+      `<div role="dialog" class="settings-modal-container"><div data-testid="settings-fullscreen-breadcrumbs"><span>${title(language, 'Models')}</span></div>${page(language, 'Models')}</div>`,
+      [model],
+      `${conversation}&settingsScreen=Models`,
+    );
+    expect(f.document.querySelector('#page-Models > #agy-custom-models-section')).toBeTruthy();
+  });
+
+  it('keeps the panel while the settings search replaces the sidebar items', async () => {
+    const f = await fixture(dialog('tr', 'Models'), [model], `${conversation}&settingsScreen=Models`);
+    f.document.querySelectorAll('[data-testid^="settings-nav-item-"]').forEach((item) => item.remove());
+    await new Promise((done) => setTimeout(done, 250));
+    expect(f.document.querySelector('#page-Models > #agy-custom-models-section')).toBeTruthy();
+  });
+
+  it.each([
+    ['MCP Servers', 'settingsScreen=Customizations'],
+    ['Models', 'settingsScreen=Models&settingsProjectId=p1'],
+    ['MCP Servers', 'settingsProjectId=p1'],
+    ['Usage', 'settingsScreen=Usage'],
+  ])('does not mount under %s in a narrow window with %s', async (heading, query) => {
+    const f = await fixture(
+      `<div role="dialog" class="settings-modal-container"><div data-testid="settings-fullscreen-breadcrumbs"></div><div class="overflow-y-auto"><div><header><h2>${heading}</h2></header></div></div></div>`,
+      [model],
+      `${conversation}&${query}`,
+    );
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  // The app builds a project entry's test ID from the project's name.
+  const projectItem = (active: boolean) =>
+    `<div><button type="button" data-testid="settings-nav-item-Models"${active ? ' aria-current="page"' : ''}><span>Models</span></button></div>`;
+
+  it('does not mount on the page of a project that is called Models', async () => {
+    const f = await fixture(
+      dialog('en', 'Models')
+        .replace(' aria-current="page"', '')
+        .replace('</div></div><div id="content">', `${projectItem(true)}</div></div><div id="content">`),
+      [model],
+      `${conversation}&settingsProjectId=p1`,
+    );
+    expect(f.document.querySelectorAll('[data-testid="settings-nav-item-Models"]')).toHaveLength(2);
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  it('still uses the Usage screen when only a project is called Models', async () => {
+    const f = await fixture(
+      dialog('en', 'Usage', { screens: ['Usage', 'Customizations'] }).replace(
+        '</div></div><div id="content">',
+        `${projectItem(false)}</div></div><div id="content">`,
+      ),
+      [model],
+      conversation,
+    );
+    expect(f.document.querySelectorAll('[data-testid="settings-nav-item-Models"]')).toHaveLength(1);
+    expect(f.document.querySelector('#page-Usage > #agy-custom-models-section')).toBeTruthy();
+  });
+
+  it('stays on Usage in a narrow window after the sidebar showed that Models is hidden', async () => {
+    const f = await fixture(dialog('tr', 'Usage', { screens: ['Usage', 'Customizations'] }), [model], `${conversation}&settingsScreen=Usage`);
+    f.document.querySelector('[data-testid="settings-sidebar"]')!.outerHTML =
+      '<div data-testid="settings-fullscreen-breadcrumbs"></div>';
+    await new Promise((done) => setTimeout(done, 250));
+    expect(f.document.querySelector('#page-Usage > #agy-custom-models-section')).toBeTruthy();
+  });
+
+  it('asks the chat picker for a fresh model list once after a model changes', async () => {
+    const f = await fixture(dialog('tr', 'Models'), [model], conversation);
+    await f.click('Delete');
+    await f.click('Delete model', f.document.querySelector('#agy-modal-overlay [role="dialog"]')!);
+    expect(f.getModels()).toHaveLength(0);
+    const refresh = vi.fn();
+    const open = () => {
+      const menu = f.document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      menu.innerHTML = '<div data-testid="model-selector-header"><span>Model</span><button data-testid="model-selector-header-refresh"></button></div>';
+      menu.querySelector('button')!.addEventListener('click', refresh);
+      f.document.body.append(menu);
+      return menu;
+    };
+    const first = open();
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    first.remove();
+    open();
+    await new Promise((done) => setTimeout(done, 250));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('does not add a second home under an MCP Servers heading on another screen', async () => {
+    const f = await fixture(
+      dialog('en', 'Customizations', { body: '<div><h3>MCP Servers</h3></div>' }),
+      [model],
+      conversation,
+    );
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+});
+
 describe('Google fleet and native picker search', () => {
   const pool = (name: string, id: string) => ({ ...model, name, provider:'google-cloudcode', googleAccounts:[{id,email:`${id}@example.com`,authMode:'antigravity'}] });
   const member = (document: Document, modelName: string, id?: string) =>
@@ -1676,6 +1841,65 @@ describe('Google fleet and native picker search', () => {
     menu.setAttribute('data-state','open');
     await vi.waitFor(() => expect(menu.querySelector<HTMLInputElement>('.agy-model-search-input')?.value).toBe(''));
   });
+  // Picker structure of standalone 2.43.1: test IDs are stable, all visible text is translated.
+  const picker = (document: Document, { heading = 'Model', usage = 'Kullan\u0131m\u0131 g\u00f6r\u00fcnt\u00fcle', rows = 'model-selector-item' } = {}) => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = `<div data-testid="model-selector-panel"><div data-testid="model-selector-scroll-container"><div data-testid="model-selector-header" class="flex"><span>${heading}</span><span><button data-testid="model-selector-header-refresh"></button></span></div><div><div role="menuitem" data-testid="${rows}" data-model="gemini">Gemini</div><div role="menuitem" data-testid="${rows}" data-model="particle">particle</div></div></div><div><div role="menuitem" data-testid="model-selector-view-usage">${usage}</div></div></div>`;
+    document.body.append(menu);
+    return menu;
+  };
+
+  it.each([
+    ['English', 'View Usage'],
+    ['Turkish', 'Kullan\u0131m\u0131 g\u00f6r\u00fcnt\u00fcle'],
+  ])('puts the search box below the 2.43 picker header in %s and searches models only', async (_language, usage) => {
+    const f = await fixture();
+    const menu = picker(f.document, { usage });
+    await vi.waitFor(() => expect(menu.querySelector('.agy-model-search-input')).toBeTruthy());
+    expect(menu.querySelector('[data-testid="model-selector-header"]')!.nextElementSibling!.className).toBe(
+      'agy-model-search-box',
+    );
+    const input = menu.querySelector<HTMLInputElement>('.agy-model-search-input')!;
+    const clicked: string[] = [];
+    menu.addEventListener('click', (event) =>
+      clicked.push((event.target as HTMLElement).dataset.model || (event.target as HTMLElement).dataset.testid || ''),
+    );
+    input.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(clicked).toEqual(['gemini']);
+    input.value = usage.slice(0, 5);
+    input.dispatchEvent(new f.dom.window.Event('input'));
+    expect(menu.querySelector<HTMLElement>('.agy-model-no-results')!.hidden).toBe(false);
+    expect(menu.querySelector<HTMLElement>('[data-testid="model-selector-view-usage"]')!.style.display).toBe('');
+  });
+
+  it('adds the search box again when the picker rebuilds its list while it is open', async () => {
+    const f = await fixture();
+    const menu = picker(f.document);
+    await vi.waitFor(() => expect(menu.querySelector('.agy-model-search-input')).toBeTruthy());
+    const list = menu.querySelector<HTMLElement>('[data-testid="model-selector-scroll-container"]')!;
+    list.replaceWith(picker(f.document).querySelector('[data-testid="model-selector-scroll-container"]')!);
+    f.document.querySelectorAll('[role="menu"]').forEach((node) => node !== menu && node.remove());
+    await vi.waitFor(() => expect(menu.querySelectorAll('.agy-model-search-input')).toHaveLength(1));
+  });
+
+  it('adds the search box in older versions whose rows are all effort groups', async () => {
+    const f = await fixture();
+    const menu = picker(f.document, { rows: '' });
+    menu.querySelectorAll('[data-testid=""]').forEach((row) => {
+      row.removeAttribute('data-testid');
+      row.innerHTML = `<span data-testid="model-selector-effort-group">${row.textContent}</span>`;
+    });
+    await vi.waitFor(() => expect(menu.querySelectorAll('.agy-model-search-input')).toHaveLength(1));
+  });
+
+  it('leaves the picker mode list without a search box', async () => {
+    const f = await fixture();
+    const menu = picker(f.document, { heading: 'Mode', rows: 'model-selector-mode-row' });
+    await new Promise((done) => setTimeout(done, 250));
+    expect(menu.querySelector('.agy-model-search-input')).toBeNull();
+  });
+
   it('does not inject search into a usage submenu', async () => {
     const f=await fixture();
     const submenu=f.document.createElement('div'); submenu.setAttribute('role','menu'); submenu.setAttribute('data-radix-menu-sub-content','');

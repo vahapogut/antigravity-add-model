@@ -1,6 +1,6 @@
 # Providers and model discovery
 
-Choose a provider in **Settings → Models & Usage → Custom Models → Add model**.
+Choose a provider in **Settings → Models → Custom Models → Add model**.
 The preset fills the endpoint and API format; enter your provider's API key and
 an exact model ID. **Google Cloud Code account pool** uses the account sign-in
 options [below](#google-cloud-code-accounts) instead of an API key.

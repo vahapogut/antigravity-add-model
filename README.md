@@ -76,28 +76,44 @@ The installer preserves the installed application's runtime and adds validated h
 
 ### Model management
 
-Search your models, organize them by provider, and edit, duplicate, or enable connections from one place.
+Search your models, organize them by provider, and edit, duplicate, or enable connections from one place. The addon adds these controls to Antigravity's own **Settings → Models** page; no gateway is needed.
 
 <p align="center">
   <a href="assets/model_manager.jpg"><img src="assets/model_manager.jpg" width="1000" alt="Current custom model manager showing provider groups, model search, discovery, import, export, and remote gateway controls"></a>
 </p>
 
-*Current addon controls rendered in an isolated browser demo with illustrative model settings. Click an image to view it at full size.*
+*Antigravity 2.43.1 on Windows with the addon installed. Click an image to view it at full size.*
 
 ### Model editor
 
 Configure a provider and model, choose an API format, or discover available models.
 
 <p align="center">
-  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="1000" alt="Current model editor with provider, API format, model ID, discovery, and advanced settings"></a>
+  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="640" alt="Add custom model dialog with provider, API format, model ID, and advanced settings after a successful generation test"></a>
 </p>
+
+*The example uses a local test server, so no API key is entered.*
+
+### Chat with a custom model
+
+Choose a custom model in Antigravity's model picker and chat as usual. The picker lists custom models alongside the built-in ones and has a search box.
+
+<p align="center">
+  <a href="assets/chat_custom_model.jpg"><img src="assets/chat_custom_model.jpg" width="1000" alt="Reply from the custom model particle in an Antigravity chat"></a>
+</p>
+
+<p align="center">
+  <a href="assets/chat_model_dropdown.png"><img src="assets/chat_model_dropdown.png" width="516" alt="Search box and custom models alongside built-in models in Antigravity's model picker"></a>
+</p>
+
+*Model names and availability depend on your provider and configuration.*
 
 ### Remote gateway
 
 Save a gateway connection, import model aliases, and open its management dashboard.
 
 <p align="center">
-  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="1000" alt="Remote gateway dialog with gateway URL, masked token, dashboard URL, connection testing, and model alias import"></a>
+  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="720" alt="Remote gateway dialog with gateway URL, token field, dashboard URL, connection testing, and model alias import"></a>
 </p>
 
 ### Gateway dashboard
@@ -109,17 +125,6 @@ Map model aliases to providers and configure fallback models and context limits 
 </p>
 
 *Current gateway interface in a local test profile; the displayed model mapping is illustrative.*
-
-<details>
-<summary><strong>Desktop chat picker — earlier build</strong></summary>
-
-<p align="center">
-  <img src="assets/chat_model_dropdown.png" width="720" alt="Custom models listed alongside built-in models in Antigravity's chat picker">
-</p>
-
-*Example from an earlier desktop build. Model names and availability depend on your provider and configuration.*
-
-</details>
 
 ## Installation
 
@@ -194,7 +199,7 @@ This option requires port **50999** and participates in backup/rollback. It is s
 
 ## Add your first model
 
-1. Open **Settings → Models** (or **Models & Usage** in earlier layouts).
+1. Open **Settings → Models** (**Models & Usage** before Antigravity 2.43). If your account has no **Models** page, the controls are on **Settings → Usage**.
 2. In **Custom Models**, select **Add model** and choose a provider.
 3. Enter the **API URL** and **API key** when required.
 4. Add models using either of the options below, then select a saved model from the chat picker.

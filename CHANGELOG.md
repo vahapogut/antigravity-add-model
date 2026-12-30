@@ -2,9 +2,10 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
-### Unreleased — Custom Models panel on Antigravity 2.43+
+### Unreleased — Custom Models in Antigravity 2.43 settings
 
-- `findSettingsMount()` now recognizes the standalone `Models` screen introduced when Antigravity 2.43 split `Models & Usage` into separate `Models` and `Usage` screens, and falls back to the active `?settingsScreen=Models` screen so the **Custom Models** panel also mounts under localized UI languages (such as Simplified Chinese).
+- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language and also in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens) (#152, #153).
+- README: new screenshots from Antigravity itself.
 
 ### Unreleased — Antigravity's own gateway mode
 
