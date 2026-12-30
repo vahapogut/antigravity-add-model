@@ -1,6 +1,6 @@
 # Model configuration
 
-Use **Settings → Models & Usage → Custom Models** in the standalone desktop app.
+Use **Settings → Models → Custom Models** in the standalone desktop app (**Models & Usage** before Antigravity 2.43).
 Older versions call this page **Models**. The editor and Import action validate
 configuration and encrypt credentials before saving.
 

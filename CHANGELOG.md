@@ -2,6 +2,11 @@
 
 Release history preserved from the project README. Historical entries describe the behavior of their release; see [compatibility and recovery](docs/compatibility.md) for current installation guidance.
 
+### Unreleased — Custom Models in Antigravity 2.43 settings
+
+- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language and also in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens).
+- README: new screenshots from Antigravity itself.
+
 ### Unreleased — Antigravity's own gateway mode
 
 - README: a section on the gateway mode of Antigravity 2.15.0 and `agy` 1.2.15, which sends every model request to one address, without a Google sign-in and without this addon. It compares the two, gives a sample `config.json`, and shows how to use the optional gateway as that address. The compatibility guide explains why models saved in the addon are not available in that mode. Both follow Google's documentation and have not been tested with Antigravity itself.

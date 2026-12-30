@@ -183,7 +183,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 ## 添加你的第一个模型
 
-1. 打开 **Settings → Models & Usage**（在较早版本的界面中为 **Models**）。
+1. 打开 **Settings → Models**（Antigravity 2.43 之前为 **Models & Usage**）。如果您的账户没有 **Models** 页面，相关控件会显示在 **Settings → Usage** 中。
 2. 在 **Custom Models** 区域，点击 **Add model** 并选择一个服务商（Provider）。
 3. 根据需要填写 **API URL** 和 **API key**。
 4. 使用下方任一方式添加模型，保存后即可在对话窗口的模型选择器中切换使用。

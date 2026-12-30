@@ -758,7 +758,20 @@ window.addEventListener('DOMContentLoaded', () => {
       ) || null
     );
   }
+  // The Models screen of 2.43 has no Refresh button, so the chat picker would open with the old list.
+  // Its own refresh button is clicked once, the next time the picker opens.
+  let nativeListStale = false;
+  function refreshNativeModelList(): void {
+    if (!nativeListStale) return;
+    const refresh = document.querySelector<HTMLButtonElement>(
+      '[data-testid="model-selector-header-refresh"]:not([disabled])',
+    );
+    if (!refresh) return;
+    nativeListStale = false;
+    refresh.click();
+  }
   async function modelsChanged(): Promise<void> {
+    nativeListStale = true;
     const restore = captureScrollPosition(document.getElementById('agy-custom-models-section') || document.body);
     fleetEpoch++;
     quotaCache.clear();
@@ -2594,6 +2607,38 @@ window.addEventListener('DOMContentLoaded', () => {
       setStatus(status, String(error), true);
     }
   }
+  let settingsHome = 'Models';
+  /**
+   * Since 2.43 the settings have separate Models and Usage screens with translated titles, so the
+   * sidebar's test IDs are the only stable way to tell which screen is open. The app hides Models for
+   * some accounts; the panel then goes on Usage. A narrow window has no sidebar and a settings search
+   * hides its items, so the screen name in the address is used there. Returns undefined for layouts
+   * without these markers and null when another screen is open.
+   */
+  function findModelsScreenHeading(root: HTMLElement): HTMLElement | null | undefined {
+    const active = root.querySelector('[data-testid^="settings-nav-item-"][aria-current="page"]');
+    const home = ['Models', 'Usage'].find((screen) =>
+      root.querySelector(`[data-testid="settings-nav-item-${screen}"]`),
+    );
+    if (home) settingsHome = home;
+    if (active && home) {
+      if (active.getAttribute('data-testid') !== `settings-nav-item-${home}`) return null;
+    } else {
+      const query = new URLSearchParams(window.location.search);
+      const screen = query.get('settingsScreen');
+      if (
+        !screen ||
+        !root.querySelector('[data-testid="settings-sidebar"],[data-testid="settings-fullscreen-breadcrumbs"]')
+      )
+        return undefined;
+      if (screen !== settingsHome || query.has('settingsProjectId')) return null;
+    }
+    return (
+      Array.from(root.querySelectorAll<HTMLElement>('h1,h2')).find(
+        (node) => !node.closest('[data-testid="settings-sidebar"]') && isSettingsContent(node),
+      ) || null
+    );
+  }
   function findSettingsMount(): HTMLElement | null {
     // Desktop settings are a modal over /c/...; older layouts use a settings route.
     // A chat span saying "MCP" is not evidence that the settings page is open.
@@ -2606,13 +2651,17 @@ window.addEventListener('DOMContentLoaded', () => {
       /^\/settings(?:\/|$)/i.test(window.location.pathname) || /^#\/?settings(?:\/|\?|$)/i.test(window.location.hash);
     const root = settingsRoot || (settingsRoute ? document.body : null);
     if (!root) return null;
+    const screenHeading = findModelsScreenHeading(root);
+    if (screenHeading === null) return null;
     const headings = Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[role="heading"],div,span'));
-    const heading = headings.find(
-      (node) =>
-        node.children.length === 0 &&
-        /^(Models\s*(?:&|and)\s*Usage|Model Settings|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') &&
-        isSettingsContent(node),
-    );
+    const heading =
+      screenHeading ||
+      headings.find(
+        (node) =>
+          node.children.length === 0 &&
+          /^(Models\s*(?:&|and)\s*Usage|Model Settings|MCP Servers|MCP)$/i.test(node.textContent?.trim() || '') &&
+          isSettingsContent(node),
+      );
     if (heading) {
       const section = heading.closest('section');
       if (section && root.contains(section)) return section;
@@ -2682,7 +2731,7 @@ window.addEventListener('DOMContentLoaded', () => {
     mount.append(section);
     void renderCustomModelsList();
   }
-  let pickerSearch: { menu: HTMLElement; update: () => void; cleanup: () => void } | undefined;
+  let pickerSearch: { menu: HTMLElement; box: HTMLElement; update: () => void; cleanup: () => void } | undefined;
   function pickerVisible(menu: HTMLElement): boolean {
     if (!menu.isConnected) return false;
     for (let node: HTMLElement | null = menu; node; node = node.parentElement) {
@@ -2695,7 +2744,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function checkModelPickerSearch(): void {
     if (pickerSearch) {
-      if (pickerVisible(pickerSearch.menu)) {
+      if (pickerSearch.box.isConnected && pickerVisible(pickerSearch.menu)) {
         pickerSearch.update();
         return;
       }
@@ -2713,6 +2762,16 @@ window.addEventListener('DOMContentLoaded', () => {
         return false;
       const trigger = document.getElementById(candidate.getAttribute('aria-labelledby') || '');
       if (trigger?.closest('[role="menuitem"], [role="menuitemradio"]')) return false;
+      // Since 2.43 the picker's text is translated, so its test IDs come first. Its Mode list has the
+      // same header but no model rows.
+      const panel = candidate.querySelector('[data-testid="model-selector-panel"]');
+      if (panel)
+        return (
+          !!panel.querySelector('[data-testid="model-selector-header"]') &&
+          !!panel.querySelector(
+            '[data-testid="model-selector-item"],[data-testid="model-selector-effort-group-row"],[data-testid="model-selector-custom-item"]',
+          )
+        );
       const leaves = Array.from(candidate.querySelectorAll<HTMLElement>('*')).filter((node) => !node.children.length);
       const labels = leaves.map((node) => node.textContent?.trim() || '').filter(Boolean);
       return labels.slice(0, 2).includes('Model') && labels.some((label) => /^View\s+Usage$/i.test(label));
@@ -2727,21 +2786,25 @@ window.addEventListener('DOMContentLoaded', () => {
     const empty = element('div', 'agy-model-no-results', 'No matching models');
     empty.hidden = true;
     box.append(input);
-    const header = Array.from(menu.querySelectorAll<HTMLElement>('*')).find(
-      (node) => !node.children.length && node.textContent?.trim() === 'Model',
-    );
+    const header =
+      menu.querySelector<HTMLElement>('[data-testid="model-selector-header"]') ||
+      Array.from(menu.querySelectorAll<HTMLElement>('*')).find(
+        (node) => !node.children.length && node.textContent?.trim() === 'Model',
+      );
     (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
     box.after(empty);
     const displays = new Map<HTMLElement, { value: string; priority: string }>();
-    const items = () =>
-      Array.from(
-        menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'),
-      ).filter(
+    const rows = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]';
+    const items = () => {
+      // Usage and plan rows are outside this container; its only plain button is the header's refresh.
+      const list = menu.querySelector<HTMLElement>('[data-testid="model-selector-scroll-container"]');
+      return Array.from((list || menu).querySelectorAll<HTMLElement>(list ? rows : `${rows}, button`)).filter(
         (node) =>
-          !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
+          !node.parentElement?.closest(rows) &&
           !node.closest('.agy-model-search-box') &&
           !/^View\s+Usage/i.test(node.textContent?.trim() || ''),
       );
+    };
     const restore = (node: HTMLElement) => {
       const old = displays.get(node);
       if (!old) return;
@@ -2791,6 +2854,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     pickerSearch = {
       menu,
+      box,
       update,
       cleanup: () => {
         for (const node of displays.keys()) restore(node);
@@ -2816,6 +2880,7 @@ window.addEventListener('DOMContentLoaded', () => {
         pending = undefined;
         injectCustomModelsSection();
         checkModelPickerSearch();
+        refreshNativeModelList();
       }, 150);
     });
     observer.observe(document.body, {

@@ -208,7 +208,7 @@ Bu seçenek **50999** portunu gerektirir ve yedekleme/geri alma sürecine dahild
 
 ## İlk modelini ekle
 
-1. **Settings → Models & Usage** bölümünü aç; eski arayüzlerde adı **Models** olabilir.
+1. **Settings → Models** (Türkçe arayüzde **Ayarlar → Modeller**) sayfasını aç; Antigravity 2.43 öncesinde adı **Models & Usage**. Hesabında bu sayfa yoksa kontroller **Usage** (**Kullanım**) sayfasındadır.
 2. **Custom Models** içinden **Add model** seçeneğini seç ve sağlayıcını belirle.
 3. Gerektiğinde **API URL** ve **API key** alanlarını doldur.
 4. Aşağıdaki yöntemlerden biriyle model ekle, ardından kaydedilen modeli sohbet seçicisinden seç.

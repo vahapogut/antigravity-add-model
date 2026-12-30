@@ -230,7 +230,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 ## إضافة أول نموذج
 
-1. افتح **Settings → Models & Usage**، أو **Models** في الواجهات الأقدم.
+1. افتح **Settings → Models**، أو **Models & Usage** قبل Antigravity 2.43. إذا لم تظهر صفحة **Models** في حسابك، فستجد عناصر التحكم في **Settings → Usage**.
 2. من **Custom Models**، اختر **Add model** ثم اختر مزودًا.
 3. أدخل **API URL** و**API key** عند الحاجة.
 4. أضف النماذج بإحدى الطريقتين أدناه، ثم اختر نموذجًا محفوظًا من قائمة المحادثة.

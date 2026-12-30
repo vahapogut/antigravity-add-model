@@ -112,7 +112,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 ## Añadir modelos
 
-1. En la aplicación de escritorio, abre **Settings → Models & Usage** y **Custom Models → Add model**. En el IDE, usa el administrador web que abre `npm run proxy:start -- --open`.
+1. En la aplicación de escritorio, abre **Settings → Models** (**Models & Usage** antes de Antigravity 2.43; si tu cuenta no tiene esa página, **Settings → Usage**) y **Custom Models → Add model**. En el IDE, usa el administrador web que abre `npm run proxy:start -- --open`.
 2. Selecciona el proveedor e introduce **API URL** y **API key** cuando sean necesarios.
 3. Introduce el **Provider model ID** exacto y pulsa **Test connection → Save model**, o usa **Fetch provider models**, selecciona los modelos y pulsa **Add selected**.
 4. Selecciona el modelo guardado en el selector del chat.

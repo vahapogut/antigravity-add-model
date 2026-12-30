@@ -194,7 +194,7 @@ This option requires port **50999** and participates in backup/rollback. It is s
 
 ## Add your first model
 
-1. Open **Settings → Models & Usage** (**Models** in older layouts).
+1. Open **Settings → Models** (**Models & Usage** before Antigravity 2.43). If your account has no **Models** page, the controls are on **Settings → Usage**.
 2. In **Custom Models**, select **Add model** and choose a provider.
 3. Enter the **API URL** and **API key** when required.
 4. Add models using either of the options below, then select a saved model from the chat picker.

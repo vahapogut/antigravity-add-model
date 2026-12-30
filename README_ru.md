@@ -208,7 +208,7 @@ node scripts/deploy.mjs --resources "/path/to/Antigravity/resources"
 
 ## Добавление первой модели
 
-1. Откройте **Settings → Models & Usage** (в старых версиях интерфейса — **Models**).
+1. Откройте **Settings → Models** (до Antigravity 2.43 — **Models & Usage**). Если в вашем аккаунте нет страницы **Models**, элементы управления находятся в **Settings → Usage**.
 2. В разделе **Custom Models** нажмите **Add model** и выберите провайдера.
 3. При необходимости укажите **API URL** и **API key**.
 4. Добавьте модели одним из способов ниже, затем выберите сохранённую модель в списке моделей чата.

@@ -98,6 +98,25 @@ language-server endpoint patch was applied, a local OpenAI-compatible model
 appeared in the native picker, answered in chat, and completed a small agent
 file task. The shared defaults module itself remains byte-for-byte intact.
 
+## Standalone 2.43 separate Models and Usage screens
+
+Antigravity 2.43 replaced **Settings > Models & Usage** with two screens,
+**Models** and **Usage**, and translates their titles into the display
+language. The installer accepted 2.43.1 as before, but the addon looked for the
+old English title, so **Custom Models** did not appear in any language, and the
+search box of the model picker was missing outside English.
+
+The addon now recognizes these screens by the application's own element IDs:
+
+- **Custom Models** is on **Settings > Models**. If the application hides that
+  screen for your account, the controls are on **Settings > Usage**.
+- It also works in a narrow window, where the settings sidebar is hidden.
+- The model picker has its search box in every display language.
+- After you add, change or delete a model, the picker reloads its list the next
+  time you open it.
+
+Older layouts keep the previous lookup.
+
 ## Black screen after an update
 
 [Issue #1](https://github.com/vahapogut/antigravity-add-model/issues/1) reports
