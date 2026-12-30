@@ -117,6 +117,12 @@ The addon now recognizes these screens by the application's own element IDs:
 
 Older layouts keep the previous lookup.
 
+Checked on Windows with the standalone 2.43.1 application in English and
+Turkish: the controls on **Models**, a search in the settings, adding and
+deleting a model, the picker's search box and its list reloading without a
+restart, and a chat reply from a model on OpenRouter. The **Usage** fallback and
+the narrow window are covered by automated tests only.
+
 ## Black screen after an update
 
 [Issue #1](https://github.com/vahapogut/antigravity-add-model/issues/1) reports

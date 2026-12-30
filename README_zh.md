@@ -70,28 +70,44 @@
 
 ### 模型管理器 (Model management)
 
-在同一界面中搜索模型、按服务商分组整理，并集中编辑、复制或启用连接。
+在同一界面中搜索模型、按服务商分组整理，并集中编辑、复制或启用连接。这些控件位于 Antigravity 自身的 **Settings → Models** 页面，无需网关。
 
 <p align="center">
   <a href="assets/model_manager.jpg"><img src="assets/model_manager.jpg" width="1000" alt="展示服务商分组、模型搜索、自动发现、导入导出及远程网关控件的自定义模型管理器"></a>
 </p>
 
-*在独立浏览器演示环境中渲染的当前插件控件及示例模型配置。点击图片可查看原图大小。*
+*已安装本插件的 Antigravity 2.43.1（Windows，英文界面）。点击图片可查看原图大小。*
 
 ### 模型编辑器 (Model editor)
 
 配置服务商与模型、选择 API 协议格式，或自动探测可用模型。
 
 <p align="center">
-  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="1000" alt="包含服务商、API 格式、模型 ID、模型发现及高级设置的模型编辑器"></a>
+  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="640" alt="添加自定义模型对话框，包含服务商、API 格式、模型 ID 和高级设置，并显示生成测试成功"></a>
 </p>
+
+*示例使用本地测试服务器，因此未填写 API 密钥。*
+
+### 使用自定义模型对话 (Chat with a custom model)
+
+在 Antigravity 的模型选择器中选择自定义模型，然后照常对话。选择器会将自定义模型与内置模型一同列出，并提供搜索框。
+
+<p align="center">
+  <a href="assets/chat_custom_model.jpg"><img src="assets/chat_custom_model.jpg" width="1000" alt="自定义模型 particle 在 Antigravity 对话中的回复"></a>
+</p>
+
+<p align="center">
+  <a href="assets/chat_model_dropdown.png"><img src="assets/chat_model_dropdown.png" width="516" alt="Antigravity 模型选择器中的搜索框，以及与内置模型并列显示的自定义模型"></a>
+</p>
+
+*实际显示的模型名称与可用性取决于你配置的服务商。*
 
 ### 远程网关 (Remote gateway)
 
 保存网关连接、导入模型别名，并一键打开管理控制台。
 
 <p align="center">
-  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="1000" alt="包含网关 URL、脱敏 Token、控制台 URL、连接测试及模型别名导入的远程网关对话框"></a>
+  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="720" alt="包含网关 URL、Token 输入框、控制台 URL、连接测试及模型别名导入的远程网关对话框"></a>
 </p>
 
 ### 网关控制台 (Gateway dashboard)
@@ -103,17 +119,6 @@
 </p>
 
 *本地测试配置文件中的当前网关界面；图中所示的模型映射关系仅供演示。*
-
-<details>
-<summary><strong>桌面端对话模型选择器 — 早期版本预览</strong></summary>
-
-<p align="center">
-  <img src="assets/chat_model_dropdown.png" width="720" alt="在 Antigravity 对话选择器中与内置模型并列显示的自定义模型">
-</p>
-
-*早期桌面版本示例。实际显示的模型名称与可用性取决于你配置的服务商。*
-
-</details>
 
 ## 安装指南
 

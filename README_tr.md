@@ -81,13 +81,13 @@ Kurulum aracı, uygulamanın mevcut çalışma ortamını koruyarak doğrulanmı
 
 ### Model yönetimi
 
-Modellerini ara, sağlayıcıya göre düzenle; bağlantıları tek yerden düzenle, çoğalt veya etkinleştir.
+Modellerini ara, sağlayıcıya göre düzenle; bağlantıları tek yerden düzenle, çoğalt veya etkinleştir. Bu kontroller Antigravity'nin kendi **Settings → Models** (**Ayarlar → Modeller**) sayfasındadır; ağ geçidi gerekmez.
 
 <p align="center">
   <a href="assets/model_manager.jpg"><img src="assets/model_manager.jpg" width="1000" alt="Sağlayıcı grupları, model arama, keşif, içe/dışa aktarma ve uzak ağ geçidi kontrollerini gösteren model yöneticisi"></a>
 </p>
 
-*Güncel eklenti kontrolleri, örnek model ayarlarıyla ayrı bir tarayıcı demosunda gösterilmiştir. Tam boyutta görmek için görsele tıkla.*
+*Eklenti kurulu Antigravity 2.43.1 (Windows, İngilizce arayüz). Tam boyutta görmek için görsele tıkla.*
 
 <a id="model-editor"></a>
 
@@ -96,8 +96,26 @@ Modellerini ara, sağlayıcıya göre düzenle; bağlantıları tek yerden düze
 Sağlayıcı ve model ayarla, API biçimi seç veya kullanılabilir modelleri keşfet.
 
 <p align="center">
-  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="1000" alt="Sağlayıcı, API biçimi, model kimliği, keşif ve gelişmiş ayarları içeren model düzenleyicisi"></a>
+  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="640" alt="Sağlayıcı, API biçimi, model kimliği ve gelişmiş ayarları içeren özel model ekleme penceresi; üretim testi başarılı"></a>
 </p>
+
+*Örnekte yerel bir test sunucusu kullanıldığı için API anahtarı girilmemiştir.*
+
+<a id="chat-with-a-custom-model"></a>
+
+### Özel modelle sohbet
+
+Antigravity'nin model seçicisinden özel bir model seç ve her zamanki gibi sohbet et. Seçici, özel modelleri yerleşik modellerin yanında listeler ve bir arama kutusu içerir.
+
+<p align="center">
+  <a href="assets/chat_custom_model.jpg"><img src="assets/chat_custom_model.jpg" width="1000" alt="Antigravity sohbetinde özel model particle'ın yanıtı"></a>
+</p>
+
+<p align="center">
+  <a href="assets/chat_model_dropdown.png"><img src="assets/chat_model_dropdown.png" width="516" alt="Antigravity model seçicisinde arama kutusu ve yerleşik modellerin yanında listelenen özel modeller"></a>
+</p>
+
+*Model adları ve kullanılabilirlik, sağlayıcına ve yapılandırmana bağlıdır.*
 
 <a id="remote-gateway"></a>
 
@@ -106,7 +124,7 @@ Sağlayıcı ve model ayarla, API biçimi seç veya kullanılabilir modelleri ke
 Ağ geçidi bağlantısını kaydet, model takma adlarını içe aktar ve yönetim panelini aç.
 
 <p align="center">
-  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="1000" alt="Ağ geçidi adresi, maskelenmiş token, panel adresi, bağlantı testi ve model takma adı içe aktarma seçenekleri"></a>
+  <a href="assets/remote_gateway.jpg"><img src="assets/remote_gateway.jpg" width="720" alt="Ağ geçidi adresi, token alanı, panel adresi, bağlantı testi ve model takma adı içe aktarma seçenekleri"></a>
 </p>
 
 <a id="gateway-dashboard"></a>
@@ -120,17 +138,6 @@ Ağ geçidi bağlantısını kaydet, model takma adlarını içe aktar ve yönet
 </p>
 
 *Yerel test profilindeki güncel ağ geçidi arayüzü; gösterilen model eşlemesi örnektir.*
-
-<details>
-<summary><strong>Masaüstü sohbet model seçicisi — önceki sürüm</strong></summary>
-
-<p align="center">
-  <img src="assets/chat_model_dropdown.png" width="720" alt="Antigravity sohbet seçicisinde yerleşik modellerin yanında listelenen özel modeller">
-</p>
-
-*Önceki bir masaüstü sürümünden örnek. Model adları ve kullanılabilirlik, sağlayıcına ve yapılandırmana bağlıdır.*
-
-</details>
 
 <a id="installation"></a>
 

@@ -59,10 +59,14 @@ Los catálogos de proveedores como OpenRouter pueden ofrecer cientos de modelos.
 </p>
 
 <p align="center">
-  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="1000" alt="Editor de modelos con proveedor, formato de API y opciones avanzadas"></a>
+  <a href="assets/model_editor.jpg"><img src="assets/model_editor.jpg" width="640" alt="Editor de modelos con proveedor, formato de API y opciones avanzadas"></a>
 </p>
 
-*Controles actuales del complemento, mostrados en una demostración aislada con configuraciones ilustrativas. Haz clic para ampliar. Hay más [capturas en el README en inglés](README.md#screenshots).*
+<p align="center">
+  <a href="assets/chat_custom_model.jpg"><img src="assets/chat_custom_model.jpg" width="1000" alt="Respuesta del modelo personalizado particle en el chat de Antigravity"></a>
+</p>
+
+*Antigravity 2.43.1 en Windows con el complemento instalado y la interfaz en inglés. Los controles están en la página **Settings → Models** del propio Antigravity; no hace falta una pasarela. Haz clic para ampliar. Hay más [capturas en el README en inglés](README.md#screenshots).*
 
 ## Instalación
 
