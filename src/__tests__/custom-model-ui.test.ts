@@ -1378,6 +1378,7 @@ describe('Settings dialog with separate Models and Usage screens', () => {
   it.each([
     ['MCP Servers', 'settingsScreen=Customizations'],
     ['Models', 'settingsScreen=Models&settingsProjectId=p1'],
+    ['MCP Servers', 'settingsProjectId=p1'],
     ['Usage', 'settingsScreen=Usage'],
   ])('does not mount under %s in a narrow window with %s', async (heading, query) => {
     const f = await fixture(
@@ -1386,6 +1387,35 @@ describe('Settings dialog with separate Models and Usage screens', () => {
       `${conversation}&${query}`,
     );
     expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  // The app builds a project entry's test ID from the project's name.
+  const projectItem = (active: boolean) =>
+    `<div><button type="button" data-testid="settings-nav-item-Models"${active ? ' aria-current="page"' : ''}><span>Models</span></button></div>`;
+
+  it('does not mount on the page of a project that is called Models', async () => {
+    const f = await fixture(
+      dialog('en', 'Models')
+        .replace(' aria-current="page"', '')
+        .replace('</div></div><div id="content">', `${projectItem(true)}</div></div><div id="content">`),
+      [model],
+      `${conversation}&settingsProjectId=p1`,
+    );
+    expect(f.document.querySelectorAll('[data-testid="settings-nav-item-Models"]')).toHaveLength(2);
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  it('still uses the Usage screen when only a project is called Models', async () => {
+    const f = await fixture(
+      dialog('en', 'Usage', { screens: ['Usage', 'Customizations'] }).replace(
+        '</div></div><div id="content">',
+        `${projectItem(false)}</div></div><div id="content">`,
+      ),
+      [model],
+      conversation,
+    );
+    expect(f.document.querySelectorAll('[data-testid="settings-nav-item-Models"]')).toHaveLength(1);
+    expect(f.document.querySelector('#page-Usage > #agy-custom-models-section')).toBeTruthy();
   });
 
   it('stays on Usage in a narrow window after the sidebar showed that Models is hidden', async () => {
@@ -1819,6 +1849,16 @@ describe('Google fleet and native picker search', () => {
     const list = menu.querySelector<HTMLElement>('[data-testid="model-selector-scroll-container"]')!;
     list.replaceWith(picker(f.document).querySelector('[data-testid="model-selector-scroll-container"]')!);
     f.document.querySelectorAll('[role="menu"]').forEach((node) => node !== menu && node.remove());
+    await vi.waitFor(() => expect(menu.querySelectorAll('.agy-model-search-input')).toHaveLength(1));
+  });
+
+  it('adds the search box in older versions whose rows are all effort groups', async () => {
+    const f = await fixture();
+    const menu = picker(f.document, { rows: '' });
+    menu.querySelectorAll('[data-testid=""]').forEach((row) => {
+      row.removeAttribute('data-testid');
+      row.innerHTML = `<span data-testid="model-selector-effort-group">${row.textContent}</span>`;
+    });
     await vi.waitFor(() => expect(menu.querySelectorAll('.agy-model-search-input')).toHaveLength(1));
   });
 

@@ -2612,26 +2612,24 @@ window.addEventListener('DOMContentLoaded', () => {
    * Since 2.43 the settings have separate Models and Usage screens with translated titles, so the
    * sidebar's test IDs are the only stable way to tell which screen is open. The app hides Models for
    * some accounts; the panel then goes on Usage. A narrow window has no sidebar and a settings search
-   * hides its items, so the screen name in the address is used there. Returns undefined for layouts
-   * without these markers and null when another screen is open.
+   * hides its items, so the screen name in the address is used there. Project entries come after the
+   * screens and take their test ID from the project's name, so only the first match is the screen.
+   * Returns undefined for layouts without these markers and null when another screen is open.
    */
   function findModelsScreenHeading(root: HTMLElement): HTMLElement | null | undefined {
     const active = root.querySelector('[data-testid^="settings-nav-item-"][aria-current="page"]');
-    const home = ['Models', 'Usage'].find((screen) =>
-      root.querySelector(`[data-testid="settings-nav-item-${screen}"]`),
-    );
-    if (home) settingsHome = home;
+    const home = root.querySelector('[data-testid="settings-nav-item-Models"],[data-testid="settings-nav-item-Usage"]');
+    if (home) settingsHome = home.getAttribute('data-testid') === 'settings-nav-item-Usage' ? 'Usage' : 'Models';
     if (active && home) {
-      if (active.getAttribute('data-testid') !== `settings-nav-item-${home}`) return null;
+      if (active !== home) return null;
     } else {
-      const query = new URLSearchParams(window.location.search);
-      const screen = query.get('settingsScreen');
-      if (
-        !screen ||
-        !root.querySelector('[data-testid="settings-sidebar"],[data-testid="settings-fullscreen-breadcrumbs"]')
-      )
+      if (!root.querySelector('[data-testid="settings-sidebar"],[data-testid="settings-fullscreen-breadcrumbs"]'))
         return undefined;
-      if (screen !== settingsHome || query.has('settingsProjectId')) return null;
+      const query = new URLSearchParams(window.location.search);
+      if (query.has('settingsProjectId')) return null;
+      const screen = query.get('settingsScreen');
+      if (!screen) return undefined;
+      if (screen !== settingsHome) return null;
     }
     return (
       Array.from(root.querySelectorAll<HTMLElement>('h1,h2')).find(
@@ -2769,7 +2767,7 @@ window.addEventListener('DOMContentLoaded', () => {
         return (
           !!panel.querySelector('[data-testid="model-selector-header"]') &&
           !!panel.querySelector(
-            '[data-testid="model-selector-item"],[data-testid="model-selector-effort-group-row"],[data-testid="model-selector-custom-item"]',
+            '[data-testid="model-selector-item"],[data-testid="model-selector-effort-group"],[data-testid="model-selector-effort-group-row"],[data-testid="model-selector-custom-item"]',
           )
         );
       const leaves = Array.from(candidate.querySelectorAll<HTMLElement>('*')).filter((node) => !node.children.length);

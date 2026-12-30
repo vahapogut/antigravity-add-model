@@ -66,7 +66,7 @@ Los catálogos de proveedores como OpenRouter pueden ofrecer cientos de modelos.
   <a href="assets/chat_custom_model.jpg"><img src="assets/chat_custom_model.jpg" width="1000" alt="Respuesta del modelo personalizado particle en el chat de Antigravity"></a>
 </p>
 
-*Antigravity 2.43.1 en Windows con el complemento instalado y la interfaz en inglés. Los controles están en la página **Settings → Models** del propio Antigravity; no hace falta una pasarela. Haz clic para ampliar. Hay más [capturas en el README en inglés](README.md#screenshots).*
+*Antigravity 2.43.1 en Windows con el complemento instalado y la interfaz en inglés. El complemento añade los controles a la página **Settings → Models** del propio Antigravity; no hace falta una pasarela. Haz clic para ampliar. Hay más [capturas en el README en inglés](README.md#screenshots).*
 
 ## Instalación
 

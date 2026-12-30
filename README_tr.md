@@ -81,7 +81,7 @@ Kurulum aracı, uygulamanın mevcut çalışma ortamını koruyarak doğrulanmı
 
 ### Model yönetimi
 
-Modellerini ara, sağlayıcıya göre düzenle; bağlantıları tek yerden düzenle, çoğalt veya etkinleştir. Bu kontroller Antigravity'nin kendi **Settings → Models** (**Ayarlar → Modeller**) sayfasındadır; ağ geçidi gerekmez.
+Modellerini ara, sağlayıcıya göre düzenle; bağlantıları tek yerden düzenle, çoğalt veya etkinleştir. Eklenti bu kontrolleri Antigravity'nin kendi **Settings → Models** (**Ayarlar → Modeller**) sayfasına ekler; ağ geçidi gerekmez.
 
 <p align="center">
   <a href="assets/model_manager.jpg"><img src="assets/model_manager.jpg" width="1000" alt="Sağlayıcı grupları, model arama, keşif, içe/dışa aktarma ve uzak ağ geçidi kontrollerini gösteren model yöneticisi"></a>
@@ -215,7 +215,7 @@ Bu seçenek **50999** portunu gerektirir ve yedekleme/geri alma sürecine dahild
 
 ## İlk modelini ekle
 
-1. **Settings → Models** (Türkçe arayüzde **Ayarlar → Modeller**) sayfasını aç; Antigravity 2.43 öncesinde adı **Models & Usage**. Hesabında bu sayfa yoksa kontroller **Usage** (**Kullanım**) sayfasındadır.
+1. **Settings → Models** (Türkçe arayüzde **Ayarlar → Modeller**) sayfasını aç; Antigravity 2.43 öncesinde bu sayfanın adı **Models & Usage** idi. Hesabında bu sayfa yoksa kontroller **Usage** (**Kullanım**) sayfasındadır.
 2. **Custom Models** içinden **Add model** seçeneğini seç ve sağlayıcını belirle.
 3. Gerektiğinde **API URL** ve **API key** alanlarını doldur.
 4. Aşağıdaki yöntemlerden biriyle model ekle, ardından kaydedilen modeli sohbet seçicisinden seç.
