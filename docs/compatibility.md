@@ -110,7 +110,9 @@ The addon now recognizes these screens by the application's own element IDs:
 
 - **Custom Models** is on **Settings > Models**. If the application hides that
   screen for your account, the controls are on **Settings > Usage**.
-- It also works in a narrow window, where the settings sidebar is hidden.
+- **Models** also works in a narrow window, where the settings sidebar is hidden.
+  On **Usage** the addon has to see the sidebar once after the application
+  starts; if the controls are missing there, widen the window.
 - The model picker has its search box in every display language.
 - After you add, change or delete a model, the picker reloads its list the next
   time you open it.
@@ -120,8 +122,9 @@ Older layouts keep the previous lookup.
 Checked on Windows with the standalone 2.43.1 application in English and
 Turkish: the controls on **Models**, a search in the settings, adding and
 deleting a model, the picker's search box and its list reloading without a
-restart, and a chat reply from a model on OpenRouter. The **Usage** fallback and
-the narrow window are covered by automated tests only.
+restart, and a chat reply from a model on OpenRouter. These checks used a build
+from before the last fixes in #153 and before #152 was merged. Those changes, the
+**Usage** fallback and the narrow window are covered by automated tests only.
 
 ## Black screen after an update
 
