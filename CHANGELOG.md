@@ -4,7 +4,7 @@ Release history preserved from the project README. Historical entries describe t
 
 ### Unreleased — Custom Models in Antigravity 2.43 settings
 
-- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language and also in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens).
+- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language and also in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens) (#152, #153).
 - README: new screenshots from Antigravity itself.
 
 ### Unreleased — Antigravity's own gateway mode

@@ -1291,6 +1291,37 @@ describe('custom model settings in the preserved vendor preload', () => {
     await vi.waitFor(() => expect(dialog.querySelector('#agy-custom-models-section')).toBeTruthy());
     expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
   });
+
+  it('mounts on the split Models screen introduced in Antigravity 2.43 without mounting in the sidebar', async () => {
+    const f = await fixture(
+      '<div role="dialog" aria-label="Settings" class="settings-modal-container"><div data-testid="settings-sidebar"><button data-testid="settings-nav-item-Models"><span>Models</span></button><button data-testid="settings-nav-item-Usage"><span>Usage</span></button></div><div class="overflow-y-auto"><div id="models-content"><h2>Models</h2></div></div></div>',
+      [model],
+      'http://127.0.0.1:54321/?settingsOpen=true&settingsScreen=Models',
+    );
+    expect(f.document.querySelector('#models-content > #agy-custom-models-section')).toBeTruthy();
+    expect(f.document.querySelector('[data-testid="settings-sidebar"] #agy-custom-models-section')).toBeNull();
+    expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
+  });
+
+  it('mounts on a localized Models settings screen via settingsScreen query parameter', async () => {
+    const f = await fixture(
+      '<div role="dialog" aria-label="\u8bbe\u7f6e" class="settings-modal-container"><div data-testid="settings-sidebar"><h2>\u8bbe\u7f6e</h2><button data-testid="settings-nav-item-Models"><span>\u6a21\u578b</span></button></div><div class="overflow-y-auto"><div id="models-content"><h2>\u6a21\u578b</h2></div></div></div>',
+      [model],
+      'http://127.0.0.1:54321/?settingsOpen=true&settingsScreen=Models',
+    );
+    expect(f.document.querySelector('#models-content > #agy-custom-models-section')).toBeTruthy();
+    expect(f.document.querySelector('[data-testid="settings-sidebar"] #agy-custom-models-section')).toBeNull();
+    expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
+  });
+
+  it('does not mount on other split settings screens such as Usage', async () => {
+    const f = await fixture(
+      '<div role="dialog" aria-label="Settings" class="settings-modal-container"><div data-testid="settings-sidebar"><button data-testid="settings-nav-item-Models"><span>Models</span></button><button data-testid="settings-nav-item-Usage"><span>Usage</span></button></div><div class="overflow-y-auto"><div id="usage-content"><h2>Usage</h2></div></div></div>',
+      [model],
+      'http://127.0.0.1:54321/?settingsOpen=true&settingsScreen=Usage',
+    );
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
 });
 
 // Page structure of the Settings dialog in standalone 2.43.1: "Models & Usage" became two screens, titles are
