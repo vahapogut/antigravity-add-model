@@ -8,7 +8,7 @@ Custom Models works in the settings of Antigravity 2.43 again. Install and upgra
 
 ### Custom Models in Antigravity 2.43 settings
 
-- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language and also in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens) (#152, #153).
+- **Custom Models** is back in the settings of Antigravity 2.43, which split **Models & Usage** into **Models** and **Usage** and translates their titles. The controls are on **Settings → Models**, or on **Usage** for accounts without a **Models** screen, in every display language. **Models** also works in a narrow window. The search box in the model picker works in every display language too, and the picker reloads its list after you add, change or delete a model. See [compatibility](docs/compatibility.md#standalone-243-separate-models-and-usage-screens) (#152, #153).
 - README: new screenshots from Antigravity itself.
 
 ### Antigravity's own gateway mode
@@ -18,6 +18,10 @@ Custom Models works in the settings of Antigravity 2.43 again. Install and upgra
 ### Subagent types on custom models
 
 - `subagentTypeMap` in `addon_settings.json` picks the model for a kind of subagent by its `TypeName`, such as `browser`. Antigravity tells the parent to start browser subagents on `flash`, so under a custom parent they ran on Gemini and could fail with a Google quota error. `"browser": "inherit"` keeps them on the custom parent's model; a saved name or `@` alias sends them to that model under any parent. A parent that names a custom model keeps its choice, types without an entry behave as before, and a missing or disabled target is an error (#126). See [subagent types](docs/configuration.md#route-subagent-types-to-a-model).
+
+### Repository
+
+- Contributing guide, security policy, code of conduct, and issue and pull request templates (#141). GitHub Sponsors link (#142).
 
 ## v2.2.0 — 2026-12-16
 
