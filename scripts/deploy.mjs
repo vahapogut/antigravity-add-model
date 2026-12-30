@@ -34,6 +34,8 @@ export const REQUIRED_BUILD_FILES = [
   'googleAccounts.js',
   'googlePoolPolicy.js',
   'googleOAuth.js',
+  'chatgptOAuth.js',
+  'chatgptPlan.js',
   'googleNativeClient.js',
   'googleOnboarding.js',
   'googleAccessErrors.js',
